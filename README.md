@@ -30,10 +30,38 @@ If Google Drive isn't set up or fails, the bot posts `report.md` and `transcript
 | `/meeting status`                    | what's being recorded now, how long, how many phrases                          |
 | `/role set @person Producer`         | a person's role: it goes into the document and helps Claude with action points |
 | `/role remove @person`, `/role list` | remove a role / list all roles on the server                                   |
+| `/snitch ...`                        | manage the bot (Manage Server permission), see below                           |
 
 - The bot was **dragged to another channel**: it continues the same meeting there.
 - The bot was **kicked from the channel**: the meeting doesn't end. `/meeting start` brings the bot back to your channel and continues the same meeting, `/meeting stop` ends it.
 - Each person is recorded as a separate stream, so every phrase is labeled with who said it. Other bots are ignored.
+
+## Managing the bot from Discord
+
+Once the bot runs (the Discord token and the speech model are set on the server), everything else is done with `/snitch`. Only members with **Manage Server** see it (change that in Server Settings → Integrations), and every answer is visible only to you.
+
+| Command                                       | What it does                                                                                                     |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `/snitch show`                                | everything the bot knows: invite link, Claude key (masked), Google account, Drive folder check, channels, counts |
+| `/snitch reports-channel [#channel]`          | where "recording started/ended" and the result go; empty = the channel where `/meeting` was used                 |
+| `/snitch live-channel [#channel]`             | where the live transcript goes; empty = the reports channel                                                      |
+| `/snitch admin-channel [#channel]`            | allow `/snitch` only in one channel; empty = anywhere                                                            |
+| `/snitch google-client`                       | Google OAuth Client ID and secret (a form; the secret is never shown back)                                       |
+| `/snitch google-login`, `/snitch google-code` | connect Google: open the link, allow, copy the address of the page that fails to load, paste it in the form      |
+| `/snitch google-logout`                       | forget the Google sign-in                                                                                        |
+| `/snitch drive-folder <link\|id\|root>`       | Drive folder for meetings, checked through the Drive API                                                         |
+| `/snitch claude-key`                          | Claude API key (a form); checked against `claude-sonnet-5-5` before saving                                       |
+| `/snitch timezone <zone>`                     | time zone for dates in documents, e.g. `Europe/Kyiv`                                                             |
+| `/snitch live-transcript on\|off`             | post recognized phrases every 10 s during the meeting                                                            |
+| `/snitch asr-threads <1-8>`                   | CPU threads for speech recognition; **needs a restart**                                                          |
+| `/snitch meetings`                            | the last 10 meetings on this server: date, title, duration, Drive link, id                                       |
+| `/snitch report <id>`                         | build the document again for a saved meeting; the result is posted like after `/meeting stop`                    |
+| `/snitch invite`                              | link that adds the bot to a server                                                                               |
+
+- With a **reports channel** set, `/meeting` and `/role` answers are only shown to the person who typed them, and the public notices plus the final result go to the reports channel. The command channel stays clean.
+- Changes apply right away (also to a meeting in progress), except ASR threads. The CLI and `/snitch` write the same `data/config.json`; per-server channels live in `data/guilds.json`.
+- The Discord token can't be changed from Discord: it's the bot's own credential, use `trans-bot discord token` on the server.
+- Claude key, Google and the Drive folder are shared by all servers the bot is on.
 
 ## Installing on a VPS (Docker)
 
@@ -115,7 +143,7 @@ In Docker: `docker compose exec trans-bot trans-bot <command>` (or `docker compo
 | `report <id>`                     | build the document again (if Claude or Drive failed, or the bot restarted mid-meeting) |
 | `transcribe <file.wav>`           | transcribe a file to check that the model works                                        |
 
-After changing tokens or keys, restart the bot (`docker compose restart`).
+After changing the Discord token or ASR threads, restart the bot (`docker compose restart`). Other changes are picked up by the running bot.
 
 The environment variables `DISCORD_TOKEN`, `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `GOOGLE_DRIVE_FOLDER_ID` override `config.json` if that's more convenient.
 

@@ -3,8 +3,26 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { pcm48kToFloat16k, resampleTo16k } from "../../src/app/asr/parakeet";
+import {
+  applicationIdFromToken,
+  inviteUrl,
+  parseOnOff,
+} from "../../src/app/admin";
+import { commandDefinitions } from "../../src/app/discord/commands";
+import {
+  getGuildSettings,
+  liveChannelFor,
+  quietReportsChannel,
+  reportsChannelFor,
+  updateGuildSettings,
+} from "../../src/app/discord/guildSettings";
 import { parseFolderId } from "../../src/app/google/drive";
-import { codeFromRedirect } from "../../src/app/google/oauth";
+import {
+  codeFromRedirect,
+  createAuthRequest,
+  parseAuthResponse,
+  REDIRECT_URI,
+} from "../../src/app/google/oauth";
 import { MeetingSession } from "../../src/app/meeting/session";
 import { getParticipants } from "../../src/app/meeting/transcript";
 import {
@@ -210,5 +228,129 @@ describe("google", () => {
       codeFromRedirect("http://127.0.0.1:53682/?state=s&code=4/abc&scope=x"),
     ).toBe("4/abc");
     expect(codeFromRedirect("nonsense")).toBeUndefined();
+  });
+});
+
+describe("google sign-in", () => {
+  it("builds a PKCE sign-in link for the loopback redirect", () => {
+    const request = createAuthRequest("client-1");
+    const url = new URL(request.url);
+    expect(url.origin + url.pathname).toBe(
+      "https://accounts.google.com/o/oauth2/v2/auth",
+    );
+    expect(url.searchParams.get("client_id")).toBe("client-1");
+    expect(url.searchParams.get("redirect_uri")).toBe(REDIRECT_URI);
+    expect(url.searchParams.get("state")).toBe(request.state);
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(url.searchParams.get("access_type")).toBe("offline");
+    // The verifier itself never goes into the link
+    expect(request.url).not.toContain(request.verifier);
+    expect(createAuthRequest("client-1").state).not.toBe(request.state);
+  });
+
+  it("takes the code from the pasted address or a bare code", () => {
+    expect(
+      parseAuthResponse(
+        "  http://127.0.0.1:53682/?state=s1&code=4/0Ab-c_d&scope=x \n",
+        "s1",
+      ),
+    ).toBe("4/0Ab-c_d");
+    expect(parseAuthResponse("4%2F0Abc", "s1")).toBe("4/0Abc");
+    // No state in the address: accepted
+    expect(parseAuthResponse("http://127.0.0.1:53682/?code=abc", "s1")).toBe(
+      "abc",
+    );
+  });
+
+  it("rejects addresses from another sign-in, errors and junk", () => {
+    expect(() =>
+      parseAuthResponse("http://127.0.0.1:53682/?state=other&code=abc", "s1"),
+    ).toThrow(/different sign-in/);
+    expect(() =>
+      parseAuthResponse("http://127.0.0.1:53682/?error=access_denied", "s1"),
+    ).toThrow(/access_denied/);
+    expect(() => parseAuthResponse("http://127.0.0.1:53682/?x=1")).toThrow(
+      /code=/,
+    );
+    expect(() => parseAuthResponse("")).toThrow();
+    expect(() => parseAuthResponse("not a code")).toThrow();
+  });
+});
+
+describe("guild settings", () => {
+  it("keeps settings per server and drops reset values", () => {
+    expect(getGuildSettings("g1")).toEqual({});
+    updateGuildSettings("g1", (s) => (s.reportsChannelId = "r1"));
+    updateGuildSettings("g2", (s) => (s.adminChannelId = "a2"));
+    updateGuildSettings("g1", (s) => (s.liveChannelId = "l1"));
+    expect(getGuildSettings("g1")).toEqual({
+      reportsChannelId: "r1",
+      liveChannelId: "l1",
+    });
+    expect(getGuildSettings("g2")).toEqual({ adminChannelId: "a2" });
+
+    updateGuildSettings("g1", (s) => {
+      s.reportsChannelId = undefined;
+      s.liveChannelId = undefined;
+    });
+    expect(getGuildSettings("g1")).toEqual({});
+    expect(getGuildSettings("g2")).toEqual({ adminChannelId: "a2" });
+  });
+
+  it("routes notices to the reports channel, live phrases to the live one", () => {
+    expect(reportsChannelFor({}, "cmd")).toBe("cmd");
+    expect(reportsChannelFor({ reportsChannelId: "r" }, "cmd")).toBe("r");
+    expect(liveChannelFor({}, "cmd")).toBe("cmd");
+    expect(liveChannelFor({ reportsChannelId: "r" }, "cmd")).toBe("r");
+    expect(
+      liveChannelFor({ reportsChannelId: "r", liveChannelId: "l" }, "cmd"),
+    ).toBe("l");
+  });
+
+  it("makes /meeting answers private only when they would land elsewhere", () => {
+    expect(quietReportsChannel({}, "cmd")).toBeUndefined();
+    expect(quietReportsChannel({ reportsChannelId: "cmd" }, "cmd")).toBe(
+      undefined,
+    );
+    expect(quietReportsChannel({ reportsChannelId: "r" }, "cmd")).toBe("r");
+  });
+});
+
+describe("admin helpers", () => {
+  it("reads the application id from a bot token", () => {
+    const id = "123456789012345678";
+    const token = `${Buffer.from(id).toString("base64")}.abc.def`;
+    expect(applicationIdFromToken(token)).toBe(id);
+    expect(inviteUrl(token)).toContain(`client_id=${id}`);
+    expect(applicationIdFromToken("junk")).toBeUndefined();
+  });
+
+  it("parses on/off strictly", () => {
+    expect(parseOnOff("ON")).toBe(true);
+    expect(parseOnOff("off")).toBe(false);
+    expect(() => parseOnOff("maybe")).toThrow();
+  });
+
+  it("registers /snitch for server managers only", () => {
+    const snitch = commandDefinitions.find((c) => c.name === "snitch");
+    expect(snitch?.default_member_permissions).toBe("32");
+    expect(snitch?.options?.map((o) => o.name)).toEqual([
+      "show",
+      "reports-channel",
+      "admin-channel",
+      "live-channel",
+      "drive-folder",
+      "google-client",
+      "google-login",
+      "google-code",
+      "google-logout",
+      "claude-key",
+      "timezone",
+      "live-transcript",
+      "asr-threads",
+      "meetings",
+      "report",
+      "invite",
+    ]);
   });
 });

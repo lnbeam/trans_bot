@@ -52,7 +52,8 @@ export const processMeeting = async (
   }
 
   if (!config.anthropicApiKey) {
-    result.reportError = "Claude API key is not set (trans-bot claude key)";
+    result.reportError =
+      "Claude API key is not set (/snitch claude-key or trans-bot claude key)";
   } else {
     try {
       log("Writing notes with Claude...");
@@ -78,7 +79,7 @@ export const processMeeting = async (
   const { google } = config;
   if (!google.refreshToken || !google.folderId) {
     result.driveError =
-      "Google Drive is not set up (trans-bot google login, trans-bot google folder)";
+      "Google Drive is not set up (/snitch google-login and /snitch drive-folder, or trans-bot google login and trans-bot google folder)";
     return result;
   }
   try {

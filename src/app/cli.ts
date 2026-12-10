@@ -1,5 +1,15 @@
 #!/usr/bin/env node
 import { Command } from "commander";
+import {
+  checkDrive,
+  folderLink,
+  inviteUrl,
+  isSettingName,
+  listMeetings,
+  reprocessMeeting,
+  setDriveFolder,
+  settings,
+} from "./admin";
 import { downloadParakeet, isModelPresent } from "./asr/download";
 import { loadSherpa, ParakeetRecognizer, resampleTo16k } from "./asr/parakeet";
 import { ask, confirm } from "./cli/prompt";
@@ -12,31 +22,9 @@ import {
   updateConfig,
 } from "./config";
 import { runBot } from "./discord/bot";
-import { Drive, parseFolderId } from "./google/drive";
 import { signInWithGoogle } from "./google/oauth";
 import { MeetingSession } from "./meeting/session";
 import { formatDate, formatDuration } from "./meeting/transcript";
-import { processMeeting } from "./pipeline";
-
-/** Bot permissions: View Channel, Send Messages, Attach Files, Connect */
-const INVITE_PERMISSIONS = 1024 + 2048 + 32768 + 1048576;
-
-/** A bot token starts with the base64 of the bot's id, which is also its application id */
-const applicationIdFromToken = (token: string): string | undefined => {
-  try {
-    const id = Buffer.from(token.split(".")[0], "base64").toString("utf8");
-    return /^\d{15,25}$/.test(id) ? id : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
-const inviteUrl = (token: string) => {
-  const id = applicationIdFromToken(token);
-  return id
-    ? `https://discord.com/oauth2/authorize?client_id=${id}&scope=bot+applications.commands&permissions=${INVITE_PERMISSIONS}`
-    : undefined;
-};
 
 const secretArg = async (value: string | undefined, question: string) =>
   value?.trim() || (await ask(question, { secret: true }));
@@ -63,7 +51,7 @@ program
       .filter((session) => session.state !== "ended");
     for (const session of unfinished) {
       console.log(
-        `Unfinished meeting from a previous run: ${session.meta.id} — process it with: trans-bot report ${session.meta.id}`,
+        `Unfinished meeting from a previous run: ${session.meta.id} — process it with: trans-bot report ${session.meta.id} (or /snitch report in Discord)`,
       );
     }
     const client = await runBot(config, asr);
@@ -126,6 +114,9 @@ program
     const url = token && inviteUrl(token);
     if (url) console.log(`\nAdd the bot to your server:\n${url}`);
     console.log("\nDone. Start the bot with: trans-bot start");
+    console.log(
+      "Everything except the Discord token can also be changed from Discord: /snitch",
+    );
   });
 
 // ---------- status ----------
@@ -153,17 +144,14 @@ program
     console.log(`ASR threads:      ${config.asrThreads}`);
     console.log(`Time zone:        ${config.timezone}`);
     console.log(`Live transcript:  ${config.liveTranscript ? "on" : "off"}`);
-    if (config.google.refreshToken && config.google.folderId) {
-      try {
-        const folder = await Drive.fromConfig(config.google).getFile(
-          config.google.folderId,
-        );
-        console.log(`Drive check:      ✔ "${folder.name}"`);
-      } catch (error) {
-        console.log(
-          `Drive check:      ✘ ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
+    const drive = await checkDrive(config.google);
+    if (drive?.error) console.log(`Drive check:      ✘ ${drive.error}`);
+    else if (drive) {
+      const { account, folder } = drive;
+      console.log(
+        `Google account:   ${account?.email ?? account?.name ?? "unknown"}`,
+      );
+      if (folder) console.log(`Drive check:      ✔ "${folder.name}"`);
     }
     const url = config.discordToken && inviteUrl(config.discordToken);
     if (url) console.log(`\nInvite link: ${url}`);
@@ -206,7 +194,7 @@ claude
     const value = await secretArg(key, "Claude API key: ");
     if (!value) return;
     updateConfig((c) => (c.anthropicApiKey = value));
-    console.log("Saved. Restart the bot to use it.");
+    console.log("Saved. The running bot uses it from the next meeting.");
   });
 
 // ---------- google ----------
@@ -244,16 +232,8 @@ const googleLogin = async () => {
 };
 
 const setFolder = async (input: string) => {
-  const folderId = parseFolderId(input);
-  const drive = Drive.fromConfig(loadConfig().google);
-  const folder = await drive.getFile(folderId);
-  if (folder.mimeType !== "application/vnd.google-apps.folder") {
-    throw new Error(`"${folder.name}" is not a folder`);
-  }
-  updateConfig((c) => (c.google.folderId = folder.id));
-  console.log(
-    `Meetings will go to "${folder.name}"${folder.webViewLink ? ` (${folder.webViewLink})` : ""}`,
-  );
+  const folder = await setDriveFolder(input);
+  console.log(`Meetings will go to "${folder.name}" (${folderLink(folder)})`);
 };
 
 const google = program.command("google").description("Google Drive settings");
@@ -296,22 +276,6 @@ model
 
 // ---------- config ----------
 
-const settings: Record<string, (value: string) => void> = {
-  timezone: (value) => {
-    // Throws on an unknown zone
-    Intl.DateTimeFormat("en", { timeZone: value }).format();
-    updateConfig((c) => (c.timezone = value));
-  },
-  "live-transcript": (value) =>
-    updateConfig((c) => (c.liveTranscript = /^(on|true|1|yes)$/i.test(value))),
-  "asr-threads": (value) => {
-    const threads = Number(value);
-    if (!Number.isInteger(threads) || threads < 1)
-      throw new Error("A whole number, 1 or more");
-    updateConfig((c) => (c.asrThreads = threads));
-  },
-};
-
 const configCommand = program.command("config").description("Other settings");
 configCommand
   .command("show")
@@ -339,13 +303,16 @@ configCommand
   .command("set <key> <value>")
   .description(`Change a setting: ${Object.keys(settings).join(", ")}`)
   .action((key: string, value: string) => {
-    const set = settings[key];
-    if (!set)
+    if (!isSettingName(key))
       throw new Error(
         `Unknown setting ${key}. Known: ${Object.keys(settings).join(", ")}`,
       );
-    set(value);
-    console.log("Saved. Restart the bot to use it.");
+    settings[key](value);
+    console.log(
+      key === "asr-threads"
+        ? "Saved. Restart the bot to use it."
+        : "Saved. The running bot picks it up by itself.",
+    );
   });
 
 // ---------- meetings ----------
@@ -355,11 +322,9 @@ program
   .description("List recorded meetings")
   .action(() => {
     const { timezone } = loadConfig();
-    for (const id of MeetingSession.listIds()) {
-      const session = MeetingSession.load(id);
-      const { meta } = session;
+    for (const meeting of listMeetings()) {
       console.log(
-        `${id}  ${formatDate(meta.startedAt, timezone)}  ${formatDuration(session.getRecordedSeconds()).padEnd(10)} ${meta.state.padEnd(12)} ${meta.title ?? ""} ${meta.driveFolderUrl ?? ""}`,
+        `${meeting.id}  ${formatDate(meeting.startedAt, timezone)}  ${formatDuration(meeting.recordedSeconds).padEnd(10)} ${meeting.state.padEnd(12)} ${meeting.title ?? ""} ${meeting.driveFolderUrl ?? ""}`,
       );
     }
   });
@@ -370,17 +335,7 @@ program
     "Make the notes again for a saved meeting (after a crash or an error)",
   )
   .action(async (id: string) => {
-    const session = MeetingSession.load(id);
-    if (session.state !== "ended") {
-      // The bot stopped mid-meeting: end it where the last phrase ended
-      const last = session.getSegments().at(-1);
-      session.setState("ended");
-      if (last) {
-        session.meta.endedAt = last.start + last.duration * 1000;
-        session.save();
-      }
-    }
-    const result = await processMeeting(session, loadConfig(), console.log);
+    const { result } = await reprocessMeeting(id, console.log);
     console.log(`Transcript: ${result.files.transcript}`);
     if (result.files.markdown) console.log(`Notes: ${result.files.markdown}`);
     if (result.driveFolderUrl)

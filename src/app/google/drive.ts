@@ -64,7 +64,7 @@ export class Drive {
     const { clientId, clientSecret, refreshToken } = google;
     if (!clientId || !clientSecret || !refreshToken) {
       throw new Error(
-        "Google Drive is not connected. Run: trans-bot google login",
+        "Google Drive is not connected. Run: trans-bot google login (or /snitch google-login in Discord)",
       );
     }
     return new Drive({ clientId, clientSecret, refreshToken });
@@ -102,6 +102,16 @@ export class Drive {
     url.searchParams.set("fields", "id,name,mimeType,webViewLink");
     url.searchParams.set("supportsAllDrives", "true");
     return this.request<DriveFile>(url.toString());
+  }
+
+  /** The Google account the bot is signed in with */
+  async getAccount(): Promise<{ name?: string; email?: string }> {
+    const url = new URL("https://www.googleapis.com/drive/v3/about");
+    url.searchParams.set("fields", "user(displayName,emailAddress)");
+    const { user } = await this.request<{
+      user?: { displayName?: string; emailAddress?: string };
+    }>(url.toString());
+    return { name: user?.displayName, email: user?.emailAddress };
   }
 
   createFolder(name: string, parentId: string): Promise<DriveFile> {

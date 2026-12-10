@@ -131,6 +131,8 @@ At the end the wizard shows an **invite link**. Save it.
 
 Later any item can be changed on its own: `discord token`, `claude key`, `google login`, `google folder <link>` (see the CLI table in the [README](README.md#cli)).
 
+> **Shortcut:** only the Discord token and the model have to be set on the server. You can press Enter at the Claude key, answer `n` to Google Drive, and do the rest from Discord once the bot is in (step 7): `/snitch claude-key`, `/snitch google-client`, `/snitch google-login` → `/snitch google-code`, `/snitch drive-folder <link>`. `/snitch show` lists what's still missing. See [Managing the bot from Discord](README.md#managing-the-bot-from-discord).
+
 ---
 
 ## 6. Starting
@@ -157,7 +159,9 @@ The logs should show `Logged in as <Bot name>`.
 trans-bot status
 ```
 
-No `— not set` or ✘. The `Drive check` line should show ✔ and your folder's name.
+No `— not set` or ✘. The `Drive check` line should show ✔ and your folder's name. The same from Discord: `/snitch show`.
+
+Optional: `/snitch reports-channel #meeting-notes` sends meeting notices and results to one channel, so the channel where people type commands stays clean.
 
 Test meeting:
 
@@ -196,7 +200,7 @@ Copy `data/config.json` (all keys, guard it like a password) and `data/sessions/
 | Transcript is empty               | the bot is "deafened" (server deafen) or nobody can be heard; `trans-bot transcribe <file.wav>` checks the model itself                                                                         |
 | Document didn't appear on Drive   | the bot posts the files straight to Discord. Then `trans-bot status` (Drive line). If 7 days have passed, you didn't do **Publish app** (step 3.5): publish it and run `trans-bot google login` |
 | Claude error about balance or key | top up the balance on console.anthropic.com, then `trans-bot report <id>` rebuilds the document                                                                                                 |
-| Bot crashed mid-meeting           | nothing is lost: phrases are written to disk immediately. `trans-bot meetings` → `trans-bot report <id>`                                                                                        |
+| Bot crashed mid-meeting           | nothing is lost: phrases are written to disk immediately. `/snitch meetings` → `/snitch report <id>` (or `trans-bot meetings` → `trans-bot report <id>`)                                        |
 | Server is slow during a meeting   | low RAM: `free -m`, ~1.5 GB free is needed. Fewer cores for speech recognition: `trans-bot config set asr-threads 1`                                                                            |
 
 ## What goes where (privacy)

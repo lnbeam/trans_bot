@@ -1,6 +1,6 @@
 # trans-bot
 
-Self-hosted Discord bot: records voice meetings, recognizes speech locally with NVIDIA Parakeet TDT v3 (sherpa-onnx), writes meeting notes with Claude Sonnet, uploads a folder per meeting to Google Drive. Managed through a CLI (`src/app/cli.ts`). Everything is in English: user-facing texts (Discord replies, README, SETUP), code and comments. The meeting document is written in the meeting's language.
+Self-hosted Discord bot: records voice meetings, recognizes speech locally with NVIDIA Parakeet TDT v3 (sherpa-onnx), writes meeting notes with Claude Sonnet, uploads a folder per meeting to Google Drive. Managed through a CLI (`src/app/cli.ts`) and, except the Discord token, from Discord with `/snitch`. Everything is in English: user-facing texts (Discord replies, README, SETUP), code and comments. The meeting document is written in the meeting's language.
 
 ## Commands
 
@@ -16,7 +16,8 @@ Self-hosted Discord bot: records voice meetings, recognizes speech locally with 
 - `src/app/cli.ts` — CLI entry (commander)
 - `src/app/config.ts` — `data/config.json` (`TRANS_BOT_HOME` moves the data folder), env overrides
 - `src/app/asr/` — Parakeet through sherpa-onnx (`decodeAsync`, so voice receiving isn't blocked), model download
-- `src/app/discord/` — slash commands, voice connection, meeting lifecycle
+- `src/app/discord/` — slash commands, voice connection, meeting lifecycle; `snitch.ts` is the `/snitch` admin command, `guildSettings.ts` the per-server channels (`data/guilds.json`)
+- `src/app/admin.ts` — settings and checks shared by the CLI and `/snitch` (invite link, Drive check, folder, `config set` values, meeting list, re-processing)
 - `src/app/meeting/` — `MeetingSession` (session.json + segments.jsonl per meeting), roles, transcript formatting
 - `src/app/report/` — Claude call (structured output, zod schema), document blocks → HTML (Google Doc) / Markdown / CSV
 - `src/app/google/` — Drive v3 and OAuth on plain `fetch` (no googleapis)
@@ -31,3 +32,5 @@ Self-hosted Discord bot: records voice meetings, recognizes speech locally with 
 - Everything is written to disk as it happens; `trans-bot report <id>` re-processes a saved meeting.
 - Google OAuth uses full `drive` scope so any folder can be the target; Desktop client + loopback/paste flow works on headless servers.
 - HTTP via global `fetch`; no axios / googleapis.
+- The running bot reads `config.json` when it needs a value, so CLI and `/snitch` changes apply without a restart; only the Discord token and ASR threads need one. The Discord token can't be changed from Discord.
+- With a reports channel set, `/meeting` and `/role` answers are ephemeral and notices go to that channel.

@@ -9,7 +9,12 @@ import {
   getParticipants,
 } from "../meeting/transcript";
 
-const MODEL = "claude-sonnet-5-5";
+export const MODEL = "claude-sonnet-5-5";
+
+/** Throws when the key is wrong or has no access to the model */
+export const checkClaudeKey = async (apiKey: string): Promise<void> => {
+  await new Anthropic({ apiKey, maxRetries: 0 }).models.retrieve(MODEL);
+};
 
 const SYSTEM_PROMPT = `You write meeting notes for a game development studio from a transcript of a Discord voice meeting.
 
