@@ -68,12 +68,12 @@ const report: MeetingReport = {
   title: "Daily | build 0.9",
   language: "uk",
   meetingType: "standup",
-  summary: "Обговорили білд.",
-  decisions: [{ decision: "Реліз у п'ятницю", decidedBy: "Аня" }],
+  summary: "Went over the build.",
+  decisions: [{ decision: "Release on Friday", decidedBy: "Anya" }],
   actionItems: [
     {
-      task: 'Пофіксити краш, "меню"',
-      owner: "Богдан",
+      task: 'Fix the crash, "menu"',
+      owner: "Bohdan",
       deadline: "",
       priority: "high",
       area: "code",
@@ -85,7 +85,7 @@ const report: MeetingReport = {
   areas: [],
   typeSpecific: null,
   topics: [],
-  nextSteps: ["Наступний дейлі завтра"],
+  nextSteps: ["Next daily tomorrow"],
 };
 
 describe("MeetingSession", () => {
@@ -172,36 +172,36 @@ describe("render", () => {
   const session = newSession();
   session.addSegment({
     userId: "a",
-    speaker: "Аня",
+    speaker: "Anya",
     role: "Producer",
     start: Date.now(),
     duration: 3,
-    text: "Привіт <усім>",
+    text: "Hi <all>",
   });
   const blocks = buildDocument(session, report, "Europe/Kyiv");
 
-  it("uses headings in the meeting language and skips empty sections", () => {
+  it("uses English headings and skips empty sections", () => {
     const markdown = renderMarkdown(blocks);
-    expect(markdown).toContain("## Рішення");
+    expect(markdown).toContain("## Decisions");
     expect(markdown).toContain("## Action points");
-    expect(markdown).not.toContain("Проблеми та блокери");
+    expect(markdown).not.toContain("Problems and blockers");
     expect(markdown).toContain(
-      '| Пофіксити краш, "меню" | Богдан | — | Високий | code |',
+      '| Fix the crash, "menu" | Bohdan | — | High | code |',
     );
-    expect(markdown).toContain("Аня (Producer): Привіт <усім>");
+    expect(markdown).toContain("Anya (Producer): Hi <all>");
   });
 
   it("escapes HTML and keeps the transcript last", () => {
     const html = renderHtml(blocks);
-    expect(html).toContain("Привіт &lt;усім&gt;");
-    expect(html.lastIndexOf("Повний транскрипт")).toBeGreaterThan(
-      html.lastIndexOf("Наступні кроки"),
+    expect(html).toContain("Hi &lt;all&gt;");
+    expect(html.lastIndexOf("Full transcript")).toBeGreaterThan(
+      html.lastIndexOf("Next steps"),
     );
   });
 
   it("quotes CSV values", () => {
     expect(renderActionItemsCsv(report)).toBe(
-      'Задача,Відповідальний,Дедлайн,Пріоритет,Напрямок\n"Пофіксити краш, ""меню""",Богдан,,Високий,code\n',
+      'Task,Owner,Deadline,Priority,Area\n"Fix the crash, ""menu""",Bohdan,,High,code\n',
     );
   });
 });

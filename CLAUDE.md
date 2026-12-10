@@ -1,6 +1,6 @@
 # trans-bot
 
-Self-hosted Discord bot: records voice meetings, recognizes speech locally with NVIDIA Parakeet TDT v3 (sherpa-onnx), writes meeting notes with Claude Sonnet, uploads a folder per meeting to Google Drive. Managed through a CLI (`src/app/cli.ts`) and, except the Discord token, from Discord with `/snitch`. Everything is in English: user-facing texts (Discord replies, README, SETUP), code and comments. The meeting document is written in the meeting's language.
+Self-hosted Discord bot: records voice meetings, recognizes speech locally with NVIDIA Parakeet TDT v3 (sherpa-onnx), writes meeting notes with Claude Sonnet, uploads a folder per meeting to Google Drive. Managed through a CLI (`src/app/cli.ts`) and, except the Discord token, from Discord with `/snitch`. Everything is in English: user-facing texts (Discord replies, README, SETUP), code and comments. Meeting notes are always English too (Claude translates); only the transcript stays in the spoken language.
 
 ## Commands
 
@@ -22,6 +22,7 @@ Self-hosted Discord bot: records voice meetings, recognizes speech locally with 
 - `src/app/report/` — Claude call (structured output, zod schema), document blocks → HTML (Google Doc) / Markdown / CSV
 - `src/app/google/` — Drive v3 and OAuth on plain `fetch` (no googleapis)
 - `src/app/pipeline.ts` — after `/meeting stop`: Claude → files → Drive
+- `src/app/progress.ts` — in-memory processing stages per server (transcribing → Claude → Drive → posting → done/failed) and the `/status` text
 - `src/bot/`, `src/utils/`, `src/index.ts`, `src/speechRecognition/` — vendored discord-speech-recognition (Rei-x, MIT). Keep changes there minimal so `git merge upstream/main` stays easy.
 
 ## Decisions

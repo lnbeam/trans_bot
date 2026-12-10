@@ -77,7 +77,7 @@ export const MeetingReportSchema = z.object({
     })
     .nullable()
     .describe(
-      "Table that fits the meeting type, in the meeting language. Standup: per person done / doing / blocked. Planning: sprint goal and committed tasks with estimates. Retro: went well / to improve / what we change. Review, demo, playtest: what was shown and the feedback. Null when nothing fits.",
+      "Table that fits the meeting type, in English. Standup: per person done / doing / blocked. Planning: sprint goal and committed tasks with estimates. Retro: went well / to improve / what we change. Review, demo, playtest: what was shown and the feedback. Null when nothing fits.",
     ),
   topics: z.array(
     z.object({

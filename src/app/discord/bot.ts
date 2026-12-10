@@ -24,8 +24,15 @@ import { getRole, getRoles, removeRole, setRole } from "../meeting/roles";
 import { MeetingSession } from "../meeting/session";
 import { formatDuration, formatSegment } from "../meeting/transcript";
 import { processMeeting, type ProcessResult } from "../pipeline";
+import {
+  formatLive,
+  formatStatus,
+  isFinished,
+  ProgressTracker,
+  type LiveMeeting,
+} from "../progress";
 import { formatMegabytes, MAX_FILE_BYTES, resultFiles } from "./attachments";
-import { commandDefinitions } from "./commands";
+import { canControlBot, commandDefinitions, NO_ACCESS } from "./commands";
 import {
   getGuildSettings,
   liveChannelFor,
@@ -77,6 +84,8 @@ export const runBot = async (
   const sessions = new Map<string, MeetingSession>();
   /** Phrases waiting to be posted when live transcript is on */
   const liveBuffers = new Map<string, string[]>();
+  /** Where each meeting is after /meeting stop, for /status */
+  const progress = new ProgressTracker();
 
   /** False when the channel is gone or closed to the bot */
   const post = async (
@@ -119,22 +128,55 @@ export const runBot = async (
   /**
    * Posts about a meeting: to the server's reports channel (live phrases to
    * the live channel) when one is set, else where the meeting was started.
+   * Returns the channel it was posted in, undefined when it couldn't post.
    */
   const send = async (
     session: MeetingSession,
     content: string,
     files: AttachmentBuilder[] = [],
     kind: "report" | "live" = "report",
-  ) => {
+  ): Promise<string | undefined> => {
     const settings = getGuildSettings(session.meta.guildId);
     const fallback = session.meta.textChannelId;
     const target =
       kind === "live"
         ? liveChannelFor(settings, fallback)
         : reportsChannelFor(settings, fallback);
-    if (await post(target, content, files)) return;
+    if (await post(target, content, files)) return target;
     // The configured channel is gone or closed to the bot: don't lose the message
-    if (target !== fallback) await post(fallback, content, files);
+    if (target !== fallback && (await post(fallback, content, files)))
+      return fallback;
+    return undefined;
+  };
+
+  /** The meeting as /status shows it while it's still going */
+  const liveMeeting = (session: MeetingSession): LiveMeeting | undefined => {
+    const { state } = session;
+    if (state === "ended") return undefined;
+    return {
+      state,
+      title: session.meta.title,
+      channelId: session.meta.voiceChannels.at(-1)?.id,
+      recordedSeconds: session.getRecordedSeconds(),
+      phrases: session.getSegments().length,
+    };
+  };
+
+  /** The /status answer: the running meeting and the processing ones (or the last result) */
+  const statusText = (guildId: string): string => {
+    const session = sessions.get(guildId);
+    // Phrases still being recognized after /meeting stop keep coming in
+    if (session?.state === "ended") {
+      progress.update(session.meta.id, {
+        recordedSeconds: session.getRecordedSeconds(),
+        phrases: session.getSegments().length,
+      });
+    }
+    return formatStatus({
+      live: session ? liveMeeting(session) : undefined,
+      processing: progress.forGuild(guildId),
+      queued: asr.pendingCount,
+    });
   };
 
   addSpeechEvent(client, {
@@ -298,13 +340,13 @@ export const runBot = async (
 
   /**
    * The end-of-meeting message: Drive link and/or the files themselves,
-   * depending on the server's output mode
+   * depending on the server's output mode. Returns the channel it went to.
    */
   const postResult = async (
     session: MeetingSession,
     result: ProcessResult,
     output: OutputMode,
-  ) => {
+  ): Promise<string | undefined> => {
     const title = result.report?.title ?? session.meta.title ?? "Meeting";
     const parts = [
       `📄 **${title}** — ${formatDuration(session.getRecordedSeconds())}, ${session.getSegments().length} phrases`,
@@ -325,7 +367,7 @@ export const runBot = async (
         `⚠️ Too big for Discord (${formatMegabytes(MAX_FILE_BYTES)} per file), not attached: ${list}. Saved on the server, meeting id \`${session.meta.id}\`.`,
       );
     }
-    await send(
+    return send(
       session,
       parts.join("\n"),
       attach.map(
@@ -337,28 +379,54 @@ export const runBot = async (
   const finishMeeting = async (session: MeetingSession, guild: Guild) => {
     session.setState("ended");
     getVoiceConnection(guild.id)?.destroy();
-    // Phrases that were being said at the moment of /meeting stop are still being recognized
-    await sleep(1500);
-    await asr.idle();
-    await sleep(300);
-
-    const lines = liveBuffers.get(session.meta.id);
-    if (lines?.length) await send(session, lines.join("\n"), [], "live");
-    liveBuffers.delete(session.meta.id);
+    const id = session.meta.id;
+    const counts = () => ({
+      recordedSeconds: session.getRecordedSeconds(),
+      phrases: session.getSegments().length,
+    });
+    // Read now: keys, folder and output may have changed during the meeting
+    const output = outputModeFor(getGuildSettings(session.meta.guildId));
+    progress.start(guild.id, {
+      meetingId: id,
+      title: session.meta.title,
+      ...counts(),
+      skip: usesDrive(output) ? [] : ["uploading"],
+    });
 
     try {
-      // Read now: keys, folder and output may have changed during the meeting
-      const output = outputModeFor(getGuildSettings(session.meta.guildId));
+      // Phrases that were being said at the moment of /meeting stop are still being recognized
+      await sleep(1500);
+      await asr.idle();
+      await sleep(300);
+
+      const lines = liveBuffers.get(id);
+      if (lines?.length) await send(session, lines.join("\n"), [], "live");
+      liveBuffers.delete(id);
+
       const result = await processMeeting(session, loadConfig(), {
-        log: (line) => console.log(`[${session.meta.id}] ${line}`),
+        log: (line) => console.log(`[${id}] ${line}`),
         drive: usesDrive(output),
+        onStage: (stage) => {
+          progress.update(id, counts());
+          progress.enter(id, stage);
+        },
       });
-      await postResult(session, result, output);
+      progress.update(id, counts());
+      progress.enter(id, "posting");
+      const postedIn = await postResult(session, result, output);
+      if (!postedIn) {
+        throw new Error(
+          "Could not post the result in Discord: the channel is gone or closed to the bot",
+        );
+      }
+      progress.finish(id, result, postedIn);
     } catch (error) {
       console.error("Processing failed:", error);
+      const message = error instanceof Error ? error.message : String(error);
+      progress.fail(id, message);
       await send(
         session,
-        `⚠️ Could not process the meeting: ${error instanceof Error ? error.message : String(error)}\nThe recording is saved on the server, id: \`${session.meta.id}\`. Try again with \`/snitch report\`.`,
+        `⚠️ Could not process the meeting: ${message}\nThe recording is saved on the server, id: \`${id}\`. Try again with \`/snitch report\`.`,
       );
     } finally {
       sessions.delete(session.meta.guildId);
@@ -384,7 +452,7 @@ export const runBot = async (
       if (session?.state === "ended") {
         return reply(
           interaction,
-          "Still processing the previous meeting, try again in a minute.",
+          "Still processing the previous meeting, try again in a minute. `/status` shows how far along it is.",
           true,
         );
       }
@@ -441,6 +509,16 @@ export const runBot = async (
       );
     }
 
+    if (sub === "status") {
+      const live = session ? liveMeeting(session) : undefined;
+      if (live) return reply(interaction, formatLive(live), true);
+      // After /meeting stop: how far the document is
+      const processing = progress
+        .forGuild(guild.id)
+        .some((meeting) => !isFinished(meeting));
+      if (processing) return reply(interaction, statusText(guild.id), true);
+    }
+
     if (!session || session.state === "ended") {
       return reply(
         interaction,
@@ -481,26 +559,11 @@ export const runBot = async (
       return announce(interaction, session, "🔴 Recording again.");
     }
 
-    if (sub === "status") {
-      const states = {
-        recording: "🔴 recording",
-        paused: "⏸ paused",
-        disconnected: "⚠️ bot disconnected",
-        ended: "processing",
-      };
-      const channel = session.meta.voiceChannels.at(-1);
-      return reply(
-        interaction,
-        `${states[session.state]} · <#${channel?.id}> · ${formatDuration(session.getRecordedSeconds())} · ${session.getSegments().length} phrases`,
-        true,
-      );
-    }
-
     if (sub === "stop") {
       await announce(
         interaction,
         session,
-        "⏹ Meeting ended. Making the document, this takes a minute or two…",
+        "⏹ Meeting ended. Making the document, this takes a minute or two… `/status` shows the progress.",
       );
       await finishMeeting(session, guild);
     }
@@ -535,15 +598,38 @@ export const runBot = async (
     );
   };
 
+  /** /status: for everyone, only shown to the person who asked */
+  const handleStatus = (interaction: ChatInputCommandInteraction) => {
+    const guild = interaction.guild;
+    if (!guild)
+      return reply(interaction, "This command only works in a server.", true);
+    return reply(interaction, statusText(guild.id), true);
+  };
+
   const snitch = createSnitch({
     client,
     runningAsrThreads: config.asrThreads,
     isActive: (meetingId) =>
       [...sessions.values()].some((session) => session.meta.id === meetingId),
     postResult,
+    progress,
   });
 
   client.on(Events.InteractionCreate, (interaction) => {
+    // Only the server owner and members with Manage Server may use the bot.
+    // Commands are hidden from everyone else by default; this also blocks
+    // anyone a server admin re-enabled them for in Integrations.
+    if (
+      (interaction.isAutocomplete() || interaction.isChatInputCommand()) &&
+      !canControlBot(interaction.memberPermissions)
+    ) {
+      if (interaction.isAutocomplete()) {
+        interaction.respond([]).catch(() => undefined);
+      } else {
+        reply(interaction, NO_ACCESS, true).catch(() => undefined);
+      }
+      return;
+    }
     if (interaction.isAutocomplete()) {
       if (interaction.commandName === "snitch") {
         snitch.autocomplete(interaction).catch((error: unknown) => {
@@ -563,6 +649,7 @@ export const runBot = async (
       meeting: handleMeeting,
       role: handleRole,
       snitch: snitch.handle,
+      status: handleStatus,
     };
     const handler = handlers[interaction.commandName];
     handler?.(interaction).catch(async (error: unknown) => {

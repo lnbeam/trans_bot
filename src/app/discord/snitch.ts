@@ -40,6 +40,7 @@ import { getRoles } from "../meeting/roles";
 import type { MeetingSession } from "../meeting/session";
 import { formatDate, formatDuration } from "../meeting/transcript";
 import type { ProcessResult } from "../pipeline";
+import type { ProgressTracker } from "../progress";
 import { checkClaudeKey, MODEL } from "../report/claude";
 import {
   DEFAULT_OUTPUT,
@@ -73,12 +74,14 @@ export interface SnitchDeps {
   runningAsrThreads: number;
   /** Whether a meeting is being recorded or processed right now */
   isActive: (meetingId: string) => boolean;
-  /** Posts a finished meeting the same way /meeting stop does */
+  /** Posts a finished meeting the same way /meeting stop does; the channel it went to */
   postResult: (
     session: MeetingSession,
     result: ProcessResult,
     output: OutputMode,
-  ) => Promise<void>;
+  ) => Promise<string | undefined>;
+  /** Processing stages, shown by /status */
+  progress: ProgressTracker;
 }
 
 const errorText = (error: unknown) =>
@@ -610,26 +613,39 @@ export const createSnitch = (deps: SnitchDeps) => {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     await say(
       interaction,
-      `Making the document again for **${meeting.title ?? id}**, this takes a minute or two…`,
+      `Making the document again for **${meeting.title ?? id}**, this takes a minute or two… \`/status\` shows the progress.`,
     );
     reprocessing.add(id);
+    const { progress } = deps;
     try {
       const output = outputModeFor(getGuildSettings(interaction.guildId));
+      progress.start(interaction.guildId, {
+        meetingId: id,
+        title: meeting.title,
+        recordedSeconds: meeting.recordedSeconds,
+        phrases: meeting.phrases,
+        skip: usesDrive(output) ? [] : ["uploading"],
+      });
       const { session, result } = await reprocessMeeting(id, {
         log: (line) => console.log(`[${id}] ${line}`),
         drive: usesDrive(output),
+        onStage: (stage) => progress.enter(id, stage),
       });
-      await deps.postResult(session, result, output);
-      const where = reportsChannelFor(
-        getGuildSettings(interaction.guildId),
-        session.meta.textChannelId,
-      );
+      progress.enter(id, "posting");
+      const postedIn = await deps.postResult(session, result, output);
+      if (!postedIn) {
+        throw new Error(
+          `Could not post the result in <#${reportsChannelFor(getGuildSettings(interaction.guildId), session.meta.textChannelId)}>: the channel is gone or closed to the bot`,
+        );
+      }
+      progress.finish(id, result, postedIn);
       const problems = [result.reportError, result.driveError].filter(Boolean);
       return await say(
         interaction,
-        `${problems.length ? "⚠️ Done with problems" : "✔ Done"}: the result is posted in <#${where}>.`,
+        `${problems.length ? "⚠️ Done with problems" : "✔ Done"}: the result is posted in <#${postedIn}>.`,
       );
     } catch (error) {
+      progress.fail(id, errorText(error));
       return say(interaction, `✘ ${errorText(error)}`);
     } finally {
       reprocessing.delete(id);
@@ -789,6 +805,7 @@ export const createSnitch = (deps: SnitchDeps) => {
       `4. \`/meeting stop\` — notes arrive ${notesWhere} in a minute or two.`,
       "",
       "`/role set @user Producer` — roles show up in the notes and help assign action points. `/meeting status` — what's being recorded.",
+      "`/status` — the current meeting and how far its notes are after `/meeting stop`.",
     ];
     if (interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
       const { anthropicApiKey, google } = loadConfig();

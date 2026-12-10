@@ -15,11 +15,13 @@ A folder named `2026-12-10 14:00 — <meeting title>` appears on Google Drive:
 | `transcript.txt`                       | the full transcript as plain text (archive)                                                                                                                                                                                                                                                                                                                                |
 | `report.json`                          | the same notes as data, for further automation                                                                                                                                                                                                                                                                                                                             |
 
-Notes are written in the meeting's language; headings exist in English, Ukrainian and Russian, other languages get English headings.
+Notes are always in English, whatever language the meeting was held in. The transcript stays word for word in the language people spoke.
 
 Where the result goes is chosen per server with `/snitch output`: `drive` (default; the Drive link in Discord, and if Drive isn't set up or fails the files are attached instead), `discord` (no Google at all: `report.md`, `action-points.csv` and `transcript.txt` attached in Discord) or `both`. Everything is also saved on the server in `data/sessions/<id>/`.
 
 ## Discord commands
+
+**Only the server owner and members with the Manage Server permission (Administrator includes it) can use Snitch.** Everyone else doesn't see its commands, and the bot refuses them even if they are re-enabled in Server Settings → Integrations. People in the voice channel are still recorded during a meeting.
 
 | Command                              | What it does                                                                   |
 | ------------------------------------ | ------------------------------------------------------------------------------ |
@@ -28,6 +30,7 @@ Where the result goes is chosen per server with `/snitch output`: `drive` (defau
 | `/meeting resume`                    | continue after a pause                                                         |
 | `/meeting stop`                      | end the meeting and build the document; **only this command ends a meeting**   |
 | `/meeting status`                    | what's being recorded now, how long, how many phrases                          |
+| `/status`                            | the current meeting and each step of its notes after stop, last result for 1 h |
 | `/role set @person Producer`         | a person's role: it goes into the document and helps Claude with action points |
 | `/role remove @person`, `/role list` | remove a role / list all roles on the server                                   |
 | `/snitch ...`                        | manage the bot (Manage Server permission), see below                           |
@@ -38,7 +41,7 @@ Where the result goes is chosen per server with `/snitch output`: `drive` (defau
 
 ## Managing the bot from Discord
 
-Once the bot runs (the Discord token and the speech model are set on the server), everything else is done with `/snitch`. Only members with **Manage Server** see it (change that in Server Settings → Integrations), and every answer is visible only to you.
+Once the bot runs (the Discord token and the speech model are set on the server), everything else is done with `/snitch`. Like every Snitch command it is only for members with **Manage Server**, and every answer is visible only to you.
 
 | Command                                       | What it does                                                                                                            |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |

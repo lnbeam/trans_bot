@@ -141,6 +141,11 @@ export class ParakeetRecognizer {
     return this.recognizeSamples(pcm48kToFloat16k(pcm));
   }
 
+  /** Phrases being recognized or waiting for it */
+  get pendingCount(): number {
+    return this.pending;
+  }
+
   /** Resolves when nothing is being recognized */
   idle(): Promise<void> {
     if (this.pending === 0) return Promise.resolve();

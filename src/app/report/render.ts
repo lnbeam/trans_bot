@@ -27,7 +27,7 @@ export const buildDocument = (
   report: MeetingReport,
   timeZone: string,
 ): Block[] => {
-  const l = getLabels(report.language);
+  const l = getLabels();
   const segments = session.getSegments();
   const blocks: Block[] = [];
   const section = (heading: string, columns: string[], rows: string[][]) => {
@@ -214,7 +214,7 @@ const csvValue = (value: string) =>
 
 /** Action points as CSV, Drive turns it into a Google Sheet people can filter */
 export const renderActionItemsCsv = (report: MeetingReport): string => {
-  const l = getLabels(report.language);
+  const l = getLabels();
   const rows = [
     [l.task, l.owner, l.deadline, l.priority, l.area],
     ...report.actionItems.map((a) => [

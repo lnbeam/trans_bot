@@ -140,6 +140,7 @@ export interface MeetingSummary {
   title?: string;
   startedAt: number;
   recordedSeconds: number;
+  phrases: number;
   state: SessionState;
   driveFolderUrl?: string;
 }
@@ -155,6 +156,7 @@ export const listMeetings = (guildId?: string): MeetingSummary[] =>
       title: session.meta.title,
       startedAt: session.meta.startedAt,
       recordedSeconds: session.getRecordedSeconds(),
+      phrases: session.getSegments().length,
       state: session.meta.state,
       driveFolderUrl: session.meta.driveFolderUrl,
     }));

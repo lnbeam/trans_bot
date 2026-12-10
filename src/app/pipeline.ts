@@ -29,10 +29,15 @@ export interface ProcessResult {
   };
 }
 
+/** Steps of processMeeting, reported through `onStage` */
+export type PipelineStage = "writing-notes" | "uploading";
+
 export interface ProcessOptions {
   log?: (line: string) => void;
   /** False: keep everything local (and in Discord), don't touch Google Drive */
   drive?: boolean;
+  /** Called when a step starts, for `/status` and the CLI */
+  onStage?: (stage: PipelineStage) => void;
 }
 
 const safeName = (text: string) =>
@@ -53,7 +58,11 @@ export const processMeeting = async (
   config: AppConfig,
   options: ProcessOptions = {},
 ): Promise<ProcessResult> => {
-  const { log = () => undefined, drive: uploadToDrive = true } = options;
+  const {
+    log = () => undefined,
+    drive: uploadToDrive = true,
+    onStage = () => undefined,
+  } = options;
   const timeZone = config.timezone;
   const transcriptText = buildTranscriptFile(session, timeZone);
   const transcriptPath = join(session.dir, "transcript.txt");
@@ -65,6 +74,7 @@ export const processMeeting = async (
     return result;
   }
 
+  onStage("writing-notes");
   if (!config.anthropicApiKey) {
     result.reportError =
       "Claude API key is not set (/snitch claude-key or trans-bot claude key)";
@@ -98,6 +108,7 @@ export const processMeeting = async (
   }
 
   if (!uploadToDrive) return result;
+  onStage("uploading");
   const { google } = config;
   if (!google.refreshToken || !google.folderId) {
     result.driveError =

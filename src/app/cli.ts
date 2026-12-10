@@ -25,6 +25,7 @@ import { runBot } from "./discord/bot";
 import { signInWithGoogle } from "./google/oauth";
 import { MeetingSession } from "./meeting/session";
 import { formatDate, formatDuration } from "./meeting/transcript";
+import { formatChecklist, ProgressTracker } from "./progress";
 
 const secretArg = async (value: string | undefined, question: string) =>
   value?.trim() || (await ask(question, { secret: true }));
@@ -336,10 +337,24 @@ program
   )
   .option("--no-drive", "keep the result local, don't upload to Google Drive")
   .action(async (id: string, options: { drive: boolean }) => {
-    const { result } = await reprocessMeeting(id, {
+    const progress = new ProgressTracker();
+    progress.start("cli", {
+      meetingId: id,
+      recordedSeconds: 0,
+      skip: options.drive ? ["posting"] : ["posting", "uploading"],
+    });
+    const { session, result } = await reprocessMeeting(id, {
       log: console.log,
       drive: options.drive,
+      onStage: (stage) => progress.enter(id, stage),
     });
+    progress.update(id, {
+      recordedSeconds: session.getRecordedSeconds(),
+      phrases: session.getSegments().length,
+    });
+    progress.finish(id, result);
+    const stages = progress.get(id);
+    if (stages) console.log(`\n${formatChecklist(stages).join("\n")}\n`);
     console.log(`Transcript: ${result.files.transcript}`);
     if (result.files.markdown) console.log(`Notes: ${result.files.markdown}`);
     if (result.files.actionPoints)

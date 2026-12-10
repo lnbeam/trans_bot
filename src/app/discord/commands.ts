@@ -2,17 +2,29 @@ import {
   ChannelType,
   InteractionContextType,
   PermissionFlagsBits,
+  type PermissionsBitField,
   SlashCommandBuilder,
   type SlashCommandChannelOption,
 } from "discord.js";
 
 export const helpCommand = new SlashCommandBuilder()
   .setName("help")
+  .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
   .setDescription("How to use Snitch (and what's left to set up)")
+  .setContexts(InteractionContextType.Guild);
+
+/** The running meeting and how far its notes are */
+export const statusCommand = new SlashCommandBuilder()
+  .setName("status")
+  .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+  .setDescription(
+    "The current meeting and how far its notes are (transcribing, Claude, Drive, posting)",
+  )
   .setContexts(InteractionContextType.Guild);
 
 export const meetingCommand = new SlashCommandBuilder()
   .setName("meeting")
+  .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
   .setDescription("Record and transcribe a voice meeting")
   .addSubcommand((sub) =>
     sub
@@ -44,6 +56,7 @@ export const meetingCommand = new SlashCommandBuilder()
 
 export const roleCommand = new SlashCommandBuilder()
   .setName("role")
+  .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
   .setDescription("Roles of people in meeting notes")
   .addSubcommand((sub) =>
     sub
@@ -232,7 +245,16 @@ export const snitchCommand = new SlashCommandBuilder()
 
 export const commandDefinitions = [
   helpCommand.toJSON(),
+  statusCommand.toJSON(),
   meetingCommand.toJSON(),
   roleCommand.toJSON(),
   snitchCommand.toJSON(),
 ];
+
+export const NO_ACCESS =
+  "Only the server owner and members with the **Manage Server** permission can use Snitch.";
+
+/** Who may use the bot: the server owner and anyone with Manage Server (Administrator includes it) */
+export const canControlBot = (
+  permissions: Readonly<PermissionsBitField> | null,
+): boolean => Boolean(permissions?.has(PermissionFlagsBits.ManageGuild));

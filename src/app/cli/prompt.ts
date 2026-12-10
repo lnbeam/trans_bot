@@ -35,5 +35,5 @@ export const ask = (
 
 export const confirm = async (question: string): Promise<boolean> => {
   const answer = await ask(`${question} [y/N] `);
-  return /^(y|yes|т|так|д|да)$/i.test(answer);
+  return /^(y|yes)$/i.test(answer);
 };

@@ -18,7 +18,7 @@ export const checkClaudeKey = async (apiKey: string): Promise<void> => {
 
 const SYSTEM_PROMPT = `You write meeting notes for a game development studio from a transcript of a Discord voice meeting.
 
-Write every text field in the language the meeting was held in. Use people's names as they appear in the transcript. Keep entries short: these are notes people scan, not prose. Only include what was actually said; leave a list empty when the meeting had nothing for it.
+Write every text field in English, whatever language the meeting was held in: translate what was said. Use people's names as they appear in the transcript, in Latin script. Keep entries short: these are notes people scan, not prose. Only include what was actually said; leave a list empty when the meeting had nothing for it.
 
 The transcript comes from automatic speech recognition, so expect misheard words and fix them from context where the meaning is clear.`;
 
