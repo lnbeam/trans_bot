@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { Command } from "commander";
 import { downloadParakeet, isModelPresent } from "./asr/download";
-import { ParakeetRecognizer, resampleTo16k } from "./asr/parakeet";
+import { loadSherpa, ParakeetRecognizer, resampleTo16k } from "./asr/parakeet";
 import { ask, confirm } from "./cli/prompt";
 import {
   getHome,
@@ -398,7 +398,7 @@ program
       getModelDir(config),
       config.asrThreads,
     );
-    const sherpa = await import("sherpa-onnx-node");
+    const sherpa = await loadSherpa();
     const wave = sherpa.readWave(file);
     const started = Date.now();
     const text = await asr.recognizeSamples(

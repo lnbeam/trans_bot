@@ -66,6 +66,21 @@ export const resampleTo16k = (
 };
 
 /**
+ * Loaded lazily, so commands that don't need the model work without the native addon.
+ * sherpa-onnx-node is CommonJS; in the bundle a dynamic import puts its
+ * exports under `default`.
+ */
+export const loadSherpa = async (): Promise<
+  typeof import("sherpa-onnx-node")
+> => {
+  const module =
+    (await import("sherpa-onnx-node")) as typeof import("sherpa-onnx-node") & {
+      default?: typeof import("sherpa-onnx-node");
+    };
+  return module.default ?? module;
+};
+
+/**
  * Parakeet TDT v3 through sherpa-onnx. Decoding runs on a native thread
  * (decodeAsync), so the event loop keeps receiving voice packets meanwhile.
  */
@@ -85,8 +100,7 @@ export class ParakeetRecognizer {
         `Parakeet model not found in ${modelDir}. Run: trans-bot model download`,
       );
     }
-    // Loaded lazily so commands that don't need the model work without the native addon
-    const sherpa = await import("sherpa-onnx-node");
+    const sherpa = await loadSherpa();
     const recognizer = await sherpa.OfflineRecognizer.createAsync({
       featConfig: { sampleRate: MODEL_SAMPLE_RATE, featureDim: 80 },
       modelConfig: {
