@@ -11,29 +11,32 @@ A folder named `2026-12-10 14:00 — <meeting title>` appears on Google Drive:
 | File                                   | What's inside                                                                                                                                                                                                                                                                                                                                                              |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Google Doc** named after the meeting | header (date, duration, channel, type), participants with roles and talk time, summary, decisions, action points, problems and blockers, risks and dependencies, open questions, by area (game design, code, art, QA...), a section for the meeting type (standup / planning / retro / review / playtest), discussion by topic, next steps, **full transcript at the end** |
-| **Action points** (Google Sheet)       | tasks as a table, to filter by owner and priority                                                                                                                                                                                                                                                                                                                          |
+| **Action points** (Google Sheet)       | tasks as a table, to filter by owner and priority; only when the meeting had action points                                                                                                                                                                                                                                                                                 |
 | `transcript.txt`                       | the full transcript as plain text (archive)                                                                                                                                                                                                                                                                                                                                |
 | `report.json`                          | the same notes as data, for further automation                                                                                                                                                                                                                                                                                                                             |
 
+If Claude couldn't write the notes (no key, API error), the folder only gets `transcript.txt` and the reason is posted in Discord.
+
 Notes are always in English, whatever language the meeting was held in. The transcript stays word for word in the language people spoke.
 
-Where the result goes is chosen per server with `/snitch output`: `drive` (default; the Drive link in Discord, and if Drive isn't set up or fails the files are attached instead), `discord` (no Google at all: `report.md`, `action-points.csv` and `transcript.txt` attached in Discord) or `both`. Everything is also saved on the server in `data/sessions/<id>/`.
+Where the result goes is chosen per server with `/snitch output`: `drive` (default; the Drive link in Discord, and if Drive isn't set up or fails the files are attached instead), `discord` (no Google at all: `report.md`, `action-points.csv` and `transcript.txt` attached in Discord) or `both`. Files over Discord's 10 MB limit aren't attached, they stay on the server. Everything is also saved on the server in `data/sessions/<id>/` (`segments.jsonl`, `transcript.txt`, `report.md`, `report.json`, `action-points.csv`).
 
 ## Discord commands
 
-**Only the server owner and members with the Manage Server permission (Administrator includes it) can use Snitch.** Everyone else doesn't see its commands. To let more roles use it, open **Server Settings → Integrations → Snitch** and add the roles there (for the whole bot or per command). People in the voice channel are still recorded during a meeting.
+**By default every Snitch command is hidden from members without the Manage Server permission** (the server owner and Administrator always have it). To let more roles use it, open **Server Settings → Integrations → Snitch → Roles & Members** and add the roles there (for the whole bot or per command; channels can be limited there too). The bot doesn't re-check permissions itself. People in the voice channel are still recorded during a meeting.
 
-| Command                              | What it does                                                                   |
-| ------------------------------------ | ------------------------------------------------------------------------------ |
-| `/meeting start [title]`             | the bot joins **your** voice channel and records everything said there         |
-| `/meeting pause`                     | pause: voice isn't recorded, the meeting doesn't end                           |
-| `/meeting resume`                    | continue after a pause                                                         |
-| `/meeting stop`                      | end the meeting and build the document; **only this command ends a meeting**   |
-| `/meeting status`                    | what's being recorded now, how long, how many phrases                          |
-| `/status`                            | the current meeting and each step of its notes after stop, last result for 1 h |
-| `/role set @person Producer`         | a person's role: it goes into the document and helps Claude with action points |
-| `/role remove @person`, `/role list` | remove a role / list all roles on the server                                   |
-| `/snitch ...`                        | manage the bot (Manage Server permission), see below                           |
+| Command                              | What it does                                                                                                    |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `/help`                              | short how-to; members with Manage Server also get a setup checklist                                             |
+| `/meeting start [title]`             | the bot joins **your** voice channel and records everything said there                                          |
+| `/meeting pause`                     | pause: voice isn't recorded, the meeting doesn't end                                                            |
+| `/meeting resume`                    | continue after a pause                                                                                          |
+| `/meeting stop`                      | end the meeting and build the document; **only this command ends a meeting**                                    |
+| `/meeting status`                    | what's being recorded now, how long, how many phrases; after stop, how far the notes are                        |
+| `/status`                            | the current meeting and each processing step after stop (transcribing, Claude, Drive, posting); last result 1 h |
+| `/role set @person Producer`         | a person's role: it goes into the document and helps Claude with action points                                  |
+| `/role remove @person`, `/role list` | remove a role / list all roles on the server                                                                    |
+| `/snitch ...`                        | manage the bot, see below                                                                                       |
 
 - The bot was **dragged to another channel**: it continues the same meeting there.
 - The bot was **kicked from the channel**: the meeting doesn't end. `/meeting start` brings the bot back to your channel and continues the same meeting, `/meeting stop` ends it.
@@ -41,7 +44,7 @@ Where the result goes is chosen per server with `/snitch output`: `drive` (defau
 
 ## Managing the bot from Discord
 
-Once the bot runs (the Discord token and the speech model are set on the server), everything else is done with `/snitch`. Like every Snitch command it is only for members with **Manage Server**, and every answer is visible only to you.
+Once the bot runs (the Discord token and the speech model are set on the server), everything else is done with `/snitch`. Like every Snitch command it is for members with **Manage Server** unless you open it to more roles, and every answer is visible only to you. `/help` shows what's still missing.
 
 | Command                                       | What it does                                                                                                            |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -59,7 +62,7 @@ Once the bot runs (the Discord token and the speech model are set on the server)
 | `/snitch live-transcript on\|off`             | post recognized phrases every 10 s during the meeting                                                                   |
 | `/snitch asr-threads <1-8>`                   | CPU threads for speech recognition; **needs a restart**                                                                 |
 | `/snitch meetings`                            | the last 10 meetings on this server: date, title, duration, Drive link, id                                              |
-| `/snitch report <id>`                         | build the document again for a saved meeting; the result is posted like after `/meeting stop`                           |
+| `/snitch report <id>`                         | build the document again for a saved meeting; posted like after `/meeting stop`, `/status` shows the progress           |
 | `/snitch invite`                              | link that adds the bot to a server                                                                                      |
 
 - With a **reports channel** set, `/meeting` and `/role` answers are only shown to the person who typed them, and the public notices plus the final result go to the reports channel. The command channel stays clean.
@@ -71,7 +74,7 @@ Once the bot runs (the Discord token and the speech model are set on the server)
 
 > **Full step-by-step guide from scratch (Discord, Claude, Google Cloud, server, testing, troubleshooting): [SETUP.md](SETUP.md).**
 
-4 vCPU / 8 GB RAM is enough (the model takes ~1.5 GB of memory), no GPU needed.
+4 vCPU / 4 GB RAM is enough (the bot uses ~1–1.2 GB of memory with the model loaded), no GPU needed.
 
 ```bash
 git clone https://github.com/lnbeam/trans_bot.git
@@ -104,7 +107,8 @@ There's an example systemd unit for autostart: [deploy/trans-bot.service](deploy
 1. https://discord.com/developers/applications → **New Application**.
 2. **Bot** → **Reset Token** → copy the token (`setup` will ask for it).
 3. You **don't** need to enable privileged intents.
-4. After `setup` the bot shows an invite link (or `trans-bot discord invite`). Permissions: View Channel, Send Messages, Attach Files, Connect.
+4. Optional: **Bot → Public Bot** off, so only you (the app owner) can add the bot to servers.
+5. After `setup` the bot shows an invite link (or `trans-bot discord invite`). Permissions: View Channel, Send Messages, Attach Files, Connect.
 
 ### 2. Claude API key
 
@@ -126,26 +130,26 @@ https://console.anthropic.com → **API Keys** → Create Key. The model is hard
 
 In Docker: `docker compose exec trans-bot trans-bot <command>` (or `docker compose run --rm trans-bot <command>` if the bot is stopped). Without Docker: `node dist/cli.cjs <command>`.
 
-| Command                           | What it does                                                                                                        |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `setup`                           | step-by-step setup of everything                                                                                    |
-| `start`                           | start the bot                                                                                                       |
-| `status`                          | all settings (secrets hidden) + Drive folder access check + invite link                                             |
-| `discord token`                   | new bot token (asked hidden, so it doesn't stay in shell history)                                                   |
-| `discord invite`                  | link to add the bot to a server                                                                                     |
-| `claude key`                      | new Claude API key                                                                                                  |
-| `google login`                    | connect (or reconnect) a Google account                                                                             |
-| `google folder <link\|id\|root>`  | change the Drive folder                                                                                             |
-| `google logout`                   | forget the Google login                                                                                             |
-| `model download`                  | download Parakeet (~465 MB)                                                                                         |
-| `model path <dir>`                | use the model from another folder                                                                                   |
-| `config set timezone Europe/Kyiv` | time zone for dates in documents                                                                                    |
-| `config set live-transcript on`   | also post recognized phrases to the text channel during the meeting (every 10 s)                                    |
-| `config set asr-threads 4`        | how many cores to give to speech recognition                                                                        |
-| `config show`                     | settings as JSON (secrets hidden)                                                                                   |
-| `meetings`                        | list of recorded meetings                                                                                           |
-| `report <id> [--no-drive]`        | build the document again (if Claude or Drive failed, or the bot restarted mid-meeting); `--no-drive` keeps it local |
-| `transcribe <file.wav>`           | transcribe a file to check that the model works                                                                     |
+| Command                           | What it does                                                                                                                                                                                           |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `setup`                           | step-by-step setup of everything                                                                                                                                                                       |
+| `start`                           | start the bot                                                                                                                                                                                          |
+| `status`                          | all settings (secrets hidden) + Drive folder access check + invite link                                                                                                                                |
+| `discord token`                   | new bot token (asked hidden, so it doesn't stay in shell history)                                                                                                                                      |
+| `discord invite`                  | link to add the bot to a server                                                                                                                                                                        |
+| `claude key`                      | new Claude API key                                                                                                                                                                                     |
+| `google login`                    | connect (or reconnect) a Google account                                                                                                                                                                |
+| `google folder <link\|id\|root>`  | change the Drive folder                                                                                                                                                                                |
+| `google logout`                   | forget the Google login                                                                                                                                                                                |
+| `model download`                  | download Parakeet (~465 MB)                                                                                                                                                                            |
+| `model path <dir>`                | use the model from another folder                                                                                                                                                                      |
+| `config set timezone Europe/Kyiv` | time zone for dates in documents                                                                                                                                                                       |
+| `config set live-transcript on`   | also post recognized phrases to the text channel during the meeting (every 10 s)                                                                                                                       |
+| `config set asr-threads 4`        | how many cores to give to speech recognition                                                                                                                                                           |
+| `config show`                     | settings as JSON (secrets hidden)                                                                                                                                                                      |
+| `meetings`                        | all recorded meetings: id, date, duration, state, title, Drive link                                                                                                                                    |
+| `report <id> [--no-drive]`        | build the document again (if Claude or Drive failed, or the bot restarted mid-meeting) and print each step and the files; doesn't post to Discord (`/snitch report` does). `--no-drive` keeps it local |
+| `transcribe <file.wav>`           | transcribe a file to check that the model works                                                                                                                                                        |
 
 After changing the Discord token or ASR threads, restart the bot (`docker compose restart`). Other changes are picked up by the running bot.
 
@@ -167,6 +171,7 @@ Discord voice ──(separate stream per person)──► discord-speech-recogni
                                                   │
                                                   ▼
                                    Google Drive: folder + Doc + Sheet + txt + json (src/app/google)
+                                   and/or files attached in Discord (/snitch output)
 ```
 
 - `src/app/` — the bot itself: CLI, Discord commands, meeting sessions, Claude, Google Drive.

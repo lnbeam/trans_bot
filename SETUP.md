@@ -2,18 +2,20 @@
 
 Step by step: from an empty server to a bot that writes meetings to Google Drive. Takes ~30 minutes.
 
-**What you get:** a bot in Discord (`/meeting start` … `/meeting stop`) → local speech recognition → notes from Claude → a folder on Google Drive.
+**What you get:** a bot in Discord (`/meeting start` … `/meeting stop`) → local speech recognition → notes from Claude → a folder on Google Drive and/or files in Discord.
+
+Notes are always in English, whatever language the meeting was held in; only the transcript keeps the language people spoke.
 
 ---
 
 ## 0. What you need
 
-| What                                                      | Why                                          | Cost                                 |
-| --------------------------------------------------------- | -------------------------------------------- | ------------------------------------ |
-| Linux server (VPS), 4 vCPU, 4 GB RAM or more, 5 GB disk   | the bot runs 24/7; the model takes ~1 GB RAM | ~€5–7/month (e.g. Contabo Cloud VPS) |
-| Discord account with admin rights on the server           | to add the bot                               | free                                 |
-| Account on console.anthropic.com with a topped-up balance | Claude writes the notes                      | ~$0.05–0.30 per hour of meeting      |
-| Google account                                            | where the documents go                       | free                                 |
+| What                                                      | Why                                                            | Cost                                 |
+| --------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------ |
+| Linux server (VPS), 4 vCPU, 4 GB RAM or more, 5 GB disk   | the bot runs 24/7; it uses ~1–1.2 GB RAM with the model loaded | ~€5–7/month (e.g. Contabo Cloud VPS) |
+| Discord account with admin rights on the server           | to add the bot                                                 | free                                 |
+| Account on console.anthropic.com with a topped-up balance | Claude writes the notes                                        | ~$0.05–0.30 per hour of meeting      |
+| Google account                                            | where the documents go                                         | free                                 |
 
 No GPU needed. Speech recognition runs locally and for free.
 
@@ -28,7 +30,8 @@ No GPU needed. Speech recognition runs locally and for free.
    - **Install Link:** choose **None**.
    - **Save Changes**.
 4. **Bot**:
-   - **Public Bot** → turn it off and **Save Changes**. Now only you can add the bot to a server. If Discord shows an error, do step 3 first.
+   - **Public Bot** → turn it off and **Save Changes**. If Discord shows an error, do step 3 first.
+   - A private bot can only be added to servers by its owner (you): open the invite link (step 7) signed in to this Discord account, on a server where you have Manage Server. For anyone else the link fails.
    - **Privileged Gateway Intents:** don't enable anything, they aren't needed.
    - **Reset Token** → **Copy**. The token is shown **once**; keep it until step 5.
 
@@ -133,7 +136,7 @@ At the end the wizard shows an **invite link**. Save it.
 
 Later any item can be changed on its own: `discord token`, `claude key`, `google login`, `google folder <link>` (see the CLI table in the [README](README.md#cli)).
 
-> **Shortcut:** only the Discord token and the model have to be set on the server. You can press Enter at the Claude key, answer `n` to Google Drive, and do the rest from Discord once the bot is in (step 7): `/snitch claude-key`, `/snitch google-client`, `/snitch google-login` → `/snitch google-code`, `/snitch drive-folder <link>`. `/snitch show` lists what's still missing. See [Managing the bot from Discord](README.md#managing-the-bot-from-discord).
+> **Shortcut:** only the Discord token and the model have to be set on the server. You can press Enter at the Claude key, answer `n` to Google Drive, and do the rest from Discord once the bot is in (step 7): `/snitch claude-key`, `/snitch google-client`, `/snitch google-login` → `/snitch google-code`, `/snitch drive-folder <link>`. `/help` and `/snitch show` list what's still missing. See [Managing the bot from Discord](README.md#managing-the-bot-from-discord).
 
 ---
 
@@ -151,28 +154,39 @@ The logs should show `Logged in as <Bot name>`.
 
 ## 7. Adding the bot to your Discord server
 
-1. Open the invite link from step 5. If you lost it: `trans-bot discord invite`.
+1. Open the invite link from step 5 (signed in as the bot's owner). If you lost it: `trans-bot discord invite`.
 2. Choose the server → **Authorize** → complete the captcha.
 3. Check that the bot has access to the voice and text channels you need: permissions **View Channel, Send Messages, Attach Files, Connect** (the link grants exactly these).
 
-## 8. Testing
+## 8. Who can use the bot
+
+- Every command is hidden from members without **Manage Server**. The server owner and Administrator always have it.
+- To give other roles access: **Server Settings → Integrations → Snitch → Roles & Members**, for the whole bot or per command; channels can be limited there too.
+- The bot doesn't re-check permissions itself: whoever Discord shows the commands to can use them.
+
+## 9. Testing
 
 ```bash
 trans-bot status
 ```
 
-No `— not set` or ✘. The `Drive check` line should show ✔ and your folder's name. The same from Discord: `/snitch show`.
+No `— not set` or ✘. The `Drive check` line should show ✔ and your folder's name.
 
-Optional: `/snitch reports-channel #meeting-notes` sends meeting notices and results to one channel, so the channel where people type commands stays clean.
+In Discord:
+
+1. `/help` → the setup checklist: ✔ on everything you need (the reports channel is optional).
+2. `/snitch output drive|discord|both` → where results go (`drive` is the default; `discord` needs no Google).
+3. Optional: `/snitch reports-channel #meeting-notes` → meeting notices and results go to one channel, so the channel where people type commands stays clean.
+4. `/snitch show` → every setting at once.
 
 Test meeting:
 
 1. Join a voice channel.
 2. In a text channel type `/meeting start title:Test`. The bot joins you.
 3. Talk for 30 seconds.
-4. `/meeting stop`. After 10–60 s the bot posts a link to the Drive folder.
+4. `/meeting stop`. `/status` shows each step (transcribing, Claude, Drive, posting). After 10–60 s the bot posts the result: the Drive link and/or the files.
 
-Slash commands can take up to a minute to appear in Discord. If they're missing, restart Discord (Ctrl+R).
+Slash commands appear when the bot joins the server. If they're missing, restart Discord (Ctrl+R) and check you have Manage Server (step 8).
 
 ---
 
@@ -197,16 +211,20 @@ Copy `data/config.json` (all keys, guard it like a password) and `data/sessions/
 | Symptom                           | What to do                                                                                                                                                                                      |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Bot is offline                    | `systemctl status trans-bot` / `journalctl -u trans-bot -n 50`. Most often a wrong token: `trans-bot discord token`, then `systemctl restart trans-bot`                                         |
-| No slash commands                 | the bot was added without `applications.commands`: add it again via `trans-bot discord invite`                                                                                                  |
+| No slash commands                 | you lack Manage Server or a role in **Integrations → Snitch** (step 8); or the bot was added without `applications.commands`: add it again via `trans-bot discord invite`                       |
 | Bot doesn't join the channel      | the channel lacks the **Connect** permission for the bot or the bot's role                                                                                                                      |
 | Transcript is empty               | the bot is "deafened" (server deafen) or nobody can be heard; `trans-bot transcribe <file.wav>` checks the model itself                                                                         |
 | Document didn't appear on Drive   | the bot posts the files straight to Discord. Then `trans-bot status` (Drive line). If 7 days have passed, you didn't do **Publish app** (step 3.5): publish it and run `trans-bot google login` |
 | Claude error about balance or key | top up the balance on console.anthropic.com, then `trans-bot report <id>` rebuilds the document                                                                                                 |
 | Bot crashed mid-meeting           | nothing is lost: phrases are written to disk immediately. `/snitch meetings` → `/snitch report <id>` (or `trans-bot meetings` → `trans-bot report <id>`)                                        |
-| Server is slow during a meeting   | low RAM: `free -m`, ~1.5 GB free is needed. Fewer cores for speech recognition: `trans-bot config set asr-threads 1`                                                                            |
+| Server is slow during a meeting   | low RAM: `free -m`, ~1.5 GB free is needed (the bot itself uses ~1–1.2 GB). Fewer cores for speech recognition: `trans-bot config set asr-threads 1`                                            |
 
 ## What goes where (privacy)
 
 - **Audio** never leaves the server: speech recognition is local.
 - **Transcript text** goes to the Claude API (Anthropic) to produce the notes.
-- **Documents** go only to your Google Drive. The bot has access to the drive of the account you signed in with in step 5.
+- **Documents** go only to your Google Drive and/or your Discord server (`/snitch output`). The bot has access to the drive of the account you signed in with in step 5.
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE): free for non-commercial use; commercial use needs permission from the author. See the [README](README.md#licenses-and-credits).
