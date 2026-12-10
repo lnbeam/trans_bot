@@ -6,6 +6,11 @@ import {
   type SlashCommandChannelOption,
 } from "discord.js";
 
+export const helpCommand = new SlashCommandBuilder()
+  .setName("help")
+  .setDescription("How to use Snitch (and what's left to set up)")
+  .setContexts(InteractionContextType.Guild);
+
 export const meetingCommand = new SlashCommandBuilder()
   .setName("meeting")
   .setDescription("Record and transcribe a voice meeting")
@@ -208,6 +213,7 @@ export const snitchCommand = new SlashCommandBuilder()
   );
 
 export const commandDefinitions = [
+  helpCommand.toJSON(),
   meetingCommand.toJSON(),
   roleCommand.toJSON(),
   snitchCommand.toJSON(),

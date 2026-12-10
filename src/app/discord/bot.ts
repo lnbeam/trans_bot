@@ -529,7 +529,12 @@ export const runBot = async (
         string,
         (interaction: ChatInputCommandInteraction) => Promise<unknown>
       >
-    > = { meeting: handleMeeting, role: handleRole, snitch: snitch.handle };
+    > = {
+      help: snitch.help,
+      meeting: handleMeeting,
+      role: handleRole,
+      snitch: snitch.handle,
+    };
     const handler = handlers[interaction.commandName];
     handler?.(interaction).catch(async (error: unknown) => {
       console.error(`/${interaction.commandName} failed:`, error);

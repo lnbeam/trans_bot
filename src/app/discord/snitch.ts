@@ -709,5 +709,45 @@ export const createSnitch = (deps: SnitchDeps) => {
     return interaction.respond([]);
   };
 
-  return { handle, autocomplete };
+  // ---------- /help ----------
+
+  /** Short how-to for everyone; admins also get a setup checklist */
+  const help = async (interaction: ChatInputCommandInteraction) => {
+    const guild = interaction.inCachedGuild()
+      ? getGuildSettings(interaction.guildId)
+      : undefined;
+    const notesWhere = guild?.reportsChannelId
+      ? `in <#${guild.reportsChannelId}>`
+      : "in the channel where you started";
+    const lines = [
+      "**Snitch** records voice meetings, transcribes everyone separately and turns it into notes on Google Drive: summary, decisions, action points, full transcript.",
+      "",
+      "**Record a meeting**",
+      "1. Join a voice channel.",
+      "2. `/meeting start` (optional `title`) — I join and start recording.",
+      "3. `/meeting pause` / `/meeting resume` when needed. Dragging me to another channel keeps the same meeting.",
+      `4. \`/meeting stop\` — notes arrive ${notesWhere} in a minute or two.`,
+      "",
+      "`/role set @user Producer` — roles show up in the notes and help assign action points. `/meeting status` — what's being recorded.",
+    ];
+    if (interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+      const { anthropicApiKey, google } = loadConfig();
+      const mark = (done: boolean) => (done ? "✔" : "✘");
+      lines.push(
+        "",
+        "**Setup (admins)**",
+        `${mark(Boolean(anthropicApiKey))} Claude key — \`/snitch claude-key\``,
+        `${mark(Boolean(google.refreshToken))} Google — \`/snitch google-client\` → \`/snitch google-login\` → \`/snitch google-code\``,
+        `${mark(Boolean(google.folderId))} Drive folder — \`/snitch drive-folder\``,
+        `${mark(Boolean(guild?.reportsChannelId))} Reports channel (optional, keeps chats clean) — \`/snitch reports-channel\``,
+        "`/snitch show` — every setting and link.",
+      );
+    }
+    return interaction.reply({
+      content: lines.join("\n"),
+      flags: MessageFlags.Ephemeral,
+    });
+  };
+
+  return { handle, autocomplete, help };
 };
