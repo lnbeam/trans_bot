@@ -1,0 +1,19 @@
+# systemd unit for running without Docker.
+# Install: copy to /etc/systemd/system/, fix the paths, then
+#   systemctl daemon-reload && systemctl enable --now trans-bot
+[Unit]
+Description=trans-bot: Discord meeting transcription
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=transbot
+WorkingDirectory=/opt/trans_bot
+Environment=TRANS_BOT_HOME=/opt/trans_bot/data
+ExecStart=/usr/bin/node /opt/trans_bot/dist/cli.cjs start
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

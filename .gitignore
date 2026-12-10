@@ -8,5 +8,4 @@ coverage
 recordings
 tsconfig.tsbuildinfo
 .env
-Dockerfile
-.dockerignore
+data

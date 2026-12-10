@@ -1,333 +1,153 @@
-# Discord Speech Recognition Extension
+# trans-bot
 
-This is an extension for [discord.js](https://discord.js.org) library that makes creating discord speech recognition bots as easy as common text bots.
+Self-hosted Discord-бот для мітингів: заходить у голосовий канал, розпізнає мову кожного учасника **локально** (NVIDIA Parakeet TDT v3), після мітингу робить нотатки через **Claude Sonnet** і кладе все в окрему папку на **Google Drive**.
 
-## Installation
+Звук нікуди не відправляється: розпізнавання йде на твоєму сервері. Назовні йде тільки текст транскрипту — в Claude API для підсумку.
 
-**Discord.js v14** (Node.js 22.12 or newer):
+## Що виходить після мітингу
 
-```sh
-npm i discord-speech-recognition discord.js @discordjs/voice @discordjs/opus
+На Google Drive з'являється папка `2026-12-10 14:00 — <назва мітингу>`:
+
+| Файл | Що в ньому |
+|---|---|
+| **Google Doc** з назвою мітингу | шапка (дата, тривалість, канал, тип), учасники з ролями й часом розмови, підсумок, рішення, action points, проблеми та блокери, ризики та залежності, відкриті питання, по напрямках (геймдизайн, код, арт, QA...), блок під тип мітингу (стендап / планування / ретро / рев'ю / плейтест), обговорення по темах, наступні кроки, **повний транскрипт у кінці** |
+| **Action points** (Google Sheet) | задачі таблицею, щоб фільтрувати по відповідальних і пріоритету |
+| `transcript.txt` | повний транскрипт простим текстом (архів) |
+| `report.json` | ті самі нотатки як дані, для подальшої автоматизації |
+
+Документ пишеться мовою мітингу (є українські, англійські й російські заголовки; для інших мов заголовки англійські).
+
+Якщо Google Drive не налаштований або впав, бот кидає `report.md` і `transcript.txt` прямо в Discord. Усе також зберігається на сервері в `data/sessions/<id>/`.
+
+## Команди в Discord
+
+| Команда | Що робить |
+|---|---|
+| `/meeting start [title]` | бот заходить у **твій** голосовий канал і пише все, що там кажуть |
+| `/meeting pause` | пауза: голос не записується, мітинг не завершується |
+| `/meeting resume` | продовжити після паузи |
+| `/meeting stop` | завершити мітинг і зробити документ; **тільки ця команда завершує мітинг** |
+| `/meeting status` | що зараз пишеться, скільки часу, скільки фраз |
+| `/role set @людина Producer` | роль людини: вона йде в документ і допомагає Claude з action points |
+| `/role remove @людина`, `/role list` | прибрати роль / усі ролі на сервері |
+
+- Бота **перетягнули в інший канал** — він продовжує той самий мітинг там.
+- Бота **вигнали з каналу** — мітинг не завершується. `/meeting start` повертає бота у твій канал і продовжує той самий мітинг, `/meeting stop` завершує.
+- Кожна людина пишеться окремим потоком, тож кожна фраза підписана тим, хто її сказав. Інші боти ігноруються.
+
+## Встановлення на VPS (Docker)
+
+Вистачає 4 vCPU / 8 GB RAM (модель займає ~1,5 GB пам'яті), відеокарта не потрібна.
+
+```bash
+git clone https://github.com/lnbeam/trans_bot.git
+cd trans_bot
+docker compose build
+docker compose run --rm trans-bot setup     # токени, Google Drive, завантаження моделі
+docker compose up -d                        # запуск
+docker compose logs -f                      # логи
 ```
 
-You need one opus library to decode voice. `@discordjs/opus` is the fastest, but it's a native module. If it doesn't install on your machine, use `opusscript` instead:
+Усі налаштування, модель і мітинги лежать у `./data` (це том контейнера).
 
-```sh
-npm i discord-speech-recognition discord.js @discordjs/voice opusscript
-```
+### Без Docker
 
-Checkout simpleBot example in examples directory for ready-to-use bot.
+Потрібен Node.js 22+ і `tar` з підтримкою bzip2.
 
-**Discord.js v13**:
-
-```sh
-npm i discord-speech-recognition@2
-```
-
-**Discord.js v12**:
-
-```sh
-npm i discord-speech-recognition@1
-```
-
-## Docs
-
-<https://discordsr.netlify.app/>
-
-## Example usage for discord.js v14
-
-```javascript
-const { Client, GatewayIntentBits, Events } = require("discord.js");
-const { joinVoiceChannel } = require("@discordjs/voice");
-const { addSpeechEvent, SpeechEvents } = require("discord-speech-recognition");
-
-const client = new Client({
-  intents: [
-    GatewayIntentBits.GuildVoiceStates,
-    GatewayIntentBits.GuildMessages,
-    GatewayIntentBits.Guilds,
-    GatewayIntentBits.MessageContent,
-  ],
-});
-addSpeechEvent(client);
-
-client.on(Events.MessageCreate, (msg) => {
-  const voiceChannel = msg.member?.voice.channel;
-  if (voiceChannel) {
-    joinVoiceChannel({
-      channelId: voiceChannel.id,
-      guildId: voiceChannel.guild.id,
-      adapterCreator: voiceChannel.guild.voiceAdapterCreator,
-      selfDeaf: false,
-    });
-  }
-});
-
-client.on(SpeechEvents.speech, (msg) => {
-  // If bot didn't recognize speech, content will be empty
-  if (!msg.content) return;
-
-  msg.author.send(msg.content);
-});
-
-client.on(Events.ClientReady, () => {
-  console.log("Ready!");
-});
-
-client.login("token");
-```
-
-You need to enable message content for this example, so it can react to messages in chat.
-
-![](https://i.imgur.com/06doHXE.png)
-
-The package works the same way with ES modules and TypeScript:
-
-```javascript
-import { addSpeechEvent, SpeechEvents } from "discord-speech-recognition";
-```
-
-## How it works
-
-`addSpeechEvent(client, options)` adds `speech` event to the client. The bot listens on every voice channel it joins with `joinVoiceChannel`, as long as:
-
-- the client has `Guilds` and `GuildVoiceStates` intents,
-- the bot joined with `selfDeaf: false`, deafened bot doesn't listen to anyone.
-
-When someone stops speaking, their speech is sent to speech recognition and `speech` event is emitted with a `VoiceMessage`:
-
-| Property                       | Description                                               |
-| ------------------------------ | --------------------------------------------------------- |
-| `content`                      | Recognized text, empty if nothing was recognized          |
-| `error`                        | Error thrown by speech recognition, if there was any      |
-| `author`, `member`             | User who spoke                                            |
-| `channel`, `guild`             | Voice channel the user spoke on                           |
-| `duration`                     | Duration in seconds                                       |
-| `startTimestamp`               | When the user started speaking, in milliseconds           |
-| `audioBuffer`                  | PCM mono 16-bit audio with 48kHz sample rate              |
-| `connection`                   | Voice connection, you can use it to play audio as a reply |
-| `saveToFile(path)`             | Saves audio to .wav file                                  |
-| `toWav()`                      | Returns audio as .wav file in a Buffer                    |
-| `getWavEncodedToBase64Audio()` | Returns audio as .wav file encoded to base64              |
-
-## Options
-
-```javascript
-const speechOptions = addSpeechEvent(client, {
-  lang: "pl-PL",
-  profanityFilter: false,
-});
-
-// Options can be changed at any time
-speechOptions.lang = "en-US";
-```
-
-| Option                        | Default       | Description                                                                       |
-| ----------------------------- | ------------- | --------------------------------------------------------------------------------- |
-| `speechRecognition`           | Google Speech | Function that turns audio into text, `undefined` turns speech recognition off     |
-| `ignoreBots`                  | `true`        | Don't listen to other bots                                                        |
-| `shouldProcessSpeech`         |               | Function `(user, connection) => boolean`, return `false` to ignore the speech     |
-| `minimalVoiceMessageDuration` | `1`           | Shorter voice messages are ignored, in seconds                                    |
-| `maximalVoiceMessageDuration` | `19`          | Longer speech is split into multiple voice messages, in seconds                   |
-| `silenceDuration`             | `300`         | How long the user has to be silent before the voice message ends, in milliseconds |
-| `group`                       |               | Use it if you pass `group` to `joinVoiceChannel`                                  |
-
-All other options are passed to the speech recognition function.
-
-## Speech recognition
-
-### Google Speech (default)
-
-Works out of the box with a generic API key. The key should be used for personal or testing purposes only, as it may be revoked by Google at any time. You can obtain your own key [here](http://www.chromium.org/developers/how-tos/api-keys).
-
-| Option            | Default | Description                          |
-| ----------------- | ------- | ------------------------------------ |
-| `lang`            | `en-US` | Language of the speech               |
-| `key`             |         | Your own API key                     |
-| `profanityFilter` | `true`  | Replaces vulgar words with asterisks |
-
-### wit.ai
-
-```javascript
-const {
-  addSpeechEvent,
-  resolveSpeechWithWitai,
-} = require("discord-speech-recognition");
-
-addSpeechEvent(client, {
-  speechRecognition: resolveSpeechWithWitai,
-  key: "server access token of your wit.ai app",
-});
-```
-
-The language is set in the settings of your wit.ai app.
-
-### Your own function
-
-Speech recognition function receives PCM mono 16-bit audio with 48kHz sample rate and all options passed to `addSpeechEvent`. It returns recognized text.
-
-```javascript
-const { addSpeechEvent } = require("discord-speech-recognition");
-
-async function recognize(audioBuffer, options) {
-  const response = await fetch("https://your-speech-api.example", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${options.apiKey}` },
-    body: audioBuffer,
-  });
-  return (await response.json()).text;
-}
-
-addSpeechEvent(client, {
-  speechRecognition: recognize,
-  apiKey: "passed to the recognize function",
-  // Raise the limit if your api handles longer audio
-  maximalVoiceMessageDuration: 60,
-});
-```
-
-The function also gets a third parameter with the user who spoke and the voice connection. Most services want a file and not raw audio, `pcmToWav` converts it:
-
-```javascript
-const { addSpeechEvent, pcmToWav } = require("discord-speech-recognition");
-
-async function recognize(audioBuffer, options, { user, connection }) {
-  const form = new FormData();
-  form.append("file", new Blob([pcmToWav(audioBuffer)]), "speech.wav");
-  // ...
-}
-```
-
-## Recipes
-
-### Voice commands with a wake word
-
-Speech recognition often mishears short names, so accept a few similar words and compare whole words, not parts of the text.
-
-```javascript
-const wakeWords = ["alexa", "alexia", "alex"];
-
-client.on(SpeechEvents.speech, (msg) => {
-  const words = (msg.content ?? "").toLowerCase().split(/\s+/);
-  const wakeWordIndex = words.findIndex((word) => wakeWords.includes(word));
-  if (wakeWordIndex === -1) return;
-
-  const [command, ...args] = words.slice(wakeWordIndex + 1);
-  if (command === "play") play(msg, args.join(" "));
-});
-```
-
-### Don't listen while the bot is busy
-
-`shouldProcessSpeech` is called when someone starts speaking. If it returns `false`, the speech isn't sent to speech recognition and `speech` event isn't emitted.
-
-```javascript
-let isBusy = false;
-
-addSpeechEvent(client, {
-  shouldProcessSpeech: () => !isBusy,
-});
-
-client.on(SpeechEvents.speech, async (msg) => {
-  if (!msg.content) return;
-  isBusy = true;
-  try {
-    await answer(msg);
-  } finally {
-    isBusy = false;
-  }
-});
-```
-
-### Turn speech recognition on and off for each server or user
-
-```javascript
-const enabledGuilds = new Set();
-const optedOutUsers = new Set();
-
-addSpeechEvent(client, {
-  shouldProcessSpeech: (user, connection) =>
-    enabledGuilds.has(connection.joinConfig.guildId) &&
-    !optedOutUsers.has(user.id),
-});
-```
-
-### Different language for each server
-
-```javascript
-const {
-  addSpeechEvent,
-  resolveSpeechWithGoogleSpeechV2,
-} = require("discord-speech-recognition");
-
-const languages = new Map([["id of the guild", "pl-PL"]]);
-
-addSpeechEvent(client, {
-  speechRecognition: (audioBuffer, options, { connection }) =>
-    resolveSpeechWithGoogleSpeechV2(audioBuffer, {
-      ...options,
-      lang: languages.get(connection.joinConfig.guildId) ?? "en-US",
-    }),
-});
-```
-
-### Only record audio
-
-Turn speech recognition off to get the audio without sending it anywhere.
-
-```javascript
-addSpeechEvent(client, { speechRecognition: undefined });
-
-client.on(SpeechEvents.speech, (msg) => {
-  msg.saveToFile(`./recordings/${msg.author.id}-${msg.startTimestamp}.wav`);
-});
-```
-
-### Tell errors from silence
-
-`content` is empty both when nobody said anything understandable and when speech recognition failed. Check `error` to tell them apart.
-
-```javascript
-client.on(SpeechEvents.speech, (msg) => {
-  if (msg.error) console.error("Speech recognition failed", msg.error);
-});
-```
-
-### DisTube and other music libraries
-
-Libraries like DisTube join the voice channel for you and use id of the bot as the `group`. This is detected automatically, so `addSpeechEvent(client)` is enough. For other groups pass `group` to `addSpeechEvent`.
-
-Speech recognition finds the connection only if the music library uses the same copy of `@discordjs/voice` as your bot. Run `npm ls @discordjs/voice`, there should be one version in the tree.
-
-## Troubleshooting
-
-**The bot doesn't react to speech**
-
-- Check if the client has `Guilds` and `GuildVoiceStates` intents.
-- Check if the bot joined the channel with `selfDeaf: false`.
-- If you use `group` in `joinVoiceChannel`, pass the same `group` to `addSpeechEvent`.
-- If a music library joins the channel for you, check "DisTube and other music libraries" above.
-- By default other bots are ignored, set `ignoreBots: false` to listen to them.
-- Listen to `SpeechEvents.audioStreamError` event and check `msg.error` in `speech` event.
-
-**The bot leaves the channel or doesn't come back after it was disconnected**
-
-This package doesn't manage the voice connection. Handle disconnects the way [discord.js guide](https://discordjs.guide/voice/voice-connections) recommends.
-
-**Recognized text is in the wrong language**
-
-Pass `lang` option, for example `addSpeechEvent(client, { lang: "pl-PL" })`.
-
-## Development
-
-```sh
+```bash
 npm ci
+npm run build
+node dist/cli.cjs setup
+node dist/cli.cjs start
+```
+
+Для автозапуску є приклад systemd-юніта: [deploy/trans-bot.service](deploy/trans-bot.service).
+
+## Що підготувати перед `setup`
+
+### 1. Discord-бот
+
+1. https://discord.com/developers/applications → **New Application**.
+2. **Bot** → **Reset Token** → скопіюй токен (його спитає `setup`).
+3. Привілейовані intents вмикати **не треба**.
+4. Після `setup` бот покаже посилання-запрошення (або `trans-bot discord invite`). Права: View Channel, Send Messages, Attach Files, Connect.
+
+### 2. Claude API key
+
+https://console.anthropic.com → **API Keys** → Create Key. Модель зашита в коді: `claude-sonnet-5-5`.
+
+### 3. Google Drive (≈5 хвилин, один раз)
+
+1. https://console.cloud.google.com → створи проєкт (назва будь-яка).
+2. **APIs & Services → Library** → знайди **Google Drive API** → Enable.
+3. **APIs & Services → OAuth consent screen**: тип **External**, назва будь-яка, свій email. У **Test users** додай свою пошту.
+4. ⚠️ Там же натисни **Publish app** (статус **In production**). Інакше Google відкликає доступ кожні 7 днів, і бот перестане завантажувати документи. Для особистого використання верифікація не потрібна: Google покаже попередження «неперевірений застосунок» — натисни *Advanced → Go to ...*.
+5. **APIs & Services → Credentials → Create credentials → OAuth client ID**, тип **Desktop app**. Скопіюй **Client ID** і **Client secret**.
+6. `trans-bot google login` (або крок 3 у `setup`) → відкрий посилання, дозволь доступ.
+   - На своєму комп'ютері браузер завершить усе сам.
+   - На сервері остання сторінка не відкриється (`127.0.0.1 refused to connect`). Це нормально: скопіюй **адресу з рядка браузера** і встав у термінал.
+7. `trans-bot google folder <посилання на папку>` — куди складати мітинги. Без цього мітинги підуть у корінь «Мого диска» (`root`).
+
+## CLI
+
+У Docker: `docker compose exec trans-bot trans-bot <команда>` (або `docker compose run --rm trans-bot <команда>`, якщо бот зупинений). Без Docker: `node dist/cli.cjs <команда>`.
+
+| Команда | Що робить |
+|---|---|
+| `setup` | покрокове налаштування всього |
+| `start` | запустити бота |
+| `status` | усі налаштування (секрети приховані) + перевірка доступу до папки Drive + посилання-запрошення |
+| `discord token` | новий токен бота (питає приховано, щоб не лишався в історії shell) |
+| `discord invite` | посилання, щоб додати бота на сервер |
+| `claude key` | новий Claude API key |
+| `google login` | підключити (або перепідключити) Google-акаунт |
+| `google folder <link\|id\|root>` | змінити папку на Drive |
+| `google logout` | забути Google-вхід |
+| `model download` | завантажити Parakeet (~465 MB) |
+| `model path <dir>` | взяти модель з іншої папки |
+| `config set timezone Europe/Kyiv` | часовий пояс для дат у документах |
+| `config set live-transcript on` | ще й писати розпізнані фрази в текстовий канал під час мітингу (раз на 10 с) |
+| `config set asr-threads 4` | скільки ядер віддати розпізнаванню |
+| `config show` | налаштування як JSON (секрети приховані) |
+| `meetings` | список записаних мітингів |
+| `report <id>` | зробити документ ще раз (якщо Claude чи Drive впали або бот перезапустився посеред мітингу) |
+| `transcribe <file.wav>` | розпізнати файл, щоб перевірити, що модель працює |
+
+Після зміни токенів чи ключів перезапусти бота (`docker compose restart`).
+
+Змінні оточення `DISCORD_TOKEN`, `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `GOOGLE_DRIVE_FOLDER_ID` перекривають `config.json`, якщо так зручніше.
+
+## Як це влаштовано
+
+```
+Discord voice ──(окремий потік на людину)──► discord-speech-recognition (src/bot, src/utils)
+        │                                         │ фраза закінчилась (тиша 0,8 с)
+        ▼                                         ▼
+/meeting start|stop|pause|resume        Parakeet TDT v3 через sherpa-onnx (локально, src/app/asr)
+                                                  │
+                                                  ▼
+                                   data/sessions/<id>/segments.jsonl  ← пишеться одразу, нічого не губиться
+                                                  │ /meeting stop
+                                                  ▼
+                                   Claude Sonnet → структуровані нотатки (src/app/report)
+                                                  │
+                                                  ▼
+                                   Google Drive: папка + Doc + Sheet + txt + json (src/app/google)
+```
+
+- `src/app/` — сам бот: CLI, Discord-команди, сесії мітингів, Claude, Google Drive.
+- `src/bot/`, `src/utils/`, `src/index.ts` — бібліотека [discord-speech-recognition](https://github.com/Rei-x/discord-speech-recognition) (Rei-x, MIT): прийом голосу з Discord і поділ по людях. Remote `upstream` дивиться на оригінал, звідти можна підтягувати виправлення.
+
+## Розробка
+
+```bash
+npm run typecheck
 npm run lint
 npm run test:unit
+npm run build
 ```
 
-Unit tests work offline. Integration tests use real services: copy `.env.example` to `.env` and fill it in to run tests that need two Discord bots and wit.ai key, they are skipped otherwise.
+## Ліцензії та авторство
 
-```sh
-npm run test:integration
-```
+- Код: MIT (див. [LICENSE](LICENSE)); основа — discord-speech-recognition © Rei-x, MIT.
+- Модель розпізнавання: **NVIDIA Parakeet TDT 0.6B v3**, ліцензія CC-BY-4.0, у форматі [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0).

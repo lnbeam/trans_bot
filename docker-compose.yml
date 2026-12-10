@@ -1,0 +1,10 @@
+services:
+  trans-bot:
+    build: .
+    restart: unless-stopped
+    volumes:
+      # config.json, the speech model and all meetings
+      - ./data:/data
+    environment:
+      # Time zone of dates in documents (can also be set with: trans-bot config set timezone ...)
+      TZ: Europe/Kyiv
