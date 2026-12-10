@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "fs";
+import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -15,6 +15,7 @@ import {
 } from "../../src/app/discord/attachments";
 import { commandDefinitions } from "../../src/app/discord/commands";
 import {
+  DEFAULT_OUTPUT,
   getGuildSettings,
   liveChannelFor,
   outputModeFor,
@@ -25,6 +26,20 @@ import {
   usesDrive,
   type GuildSettings,
 } from "../../src/app/discord/guildSettings";
+import {
+  allowServer,
+  claimNotification,
+  isAllowed,
+  isBotOwner,
+  isServerId,
+  MAX_REQUESTS,
+  ownerIdsOf,
+  readServers,
+  recordRequest,
+  removeServer,
+  seedServers,
+  serversFileExists,
+} from "../../src/app/discord/servers";
 import { parseFolderId } from "../../src/app/google/drive";
 import {
   codeFromRedirect,
@@ -325,12 +340,13 @@ describe("guild settings", () => {
     expect(quietReportsChannel({ reportsChannelId: "r" }, "cmd")).toBe("r");
   });
 
-  it("defaults the output to drive and parses the modes strictly", () => {
-    expect(outputModeFor({})).toBe("drive");
-    expect(outputModeFor({ output: "discord" })).toBe("discord");
+  it("defaults the output to discord and parses the modes strictly", () => {
+    expect(DEFAULT_OUTPUT).toBe("discord");
+    expect(outputModeFor({})).toBe("discord");
+    expect(outputModeFor({ output: "drive" })).toBe("drive");
     // A hand-edited guilds.json with junk falls back to the default
     expect(outputModeFor({ output: "email" } as unknown as GuildSettings)).toBe(
-      "drive",
+      "discord",
     );
     expect(parseOutputMode(" Both ")).toBe("both");
     expect(() => parseOutputMode("email")).toThrow(/drive, discord, both/);
@@ -340,6 +356,8 @@ describe("guild settings", () => {
 
     updateGuildSettings("g3", (s) => (s.output = "both"));
     expect(outputModeFor(getGuildSettings("g3"))).toBe("both");
+    updateGuildSettings("g3", (s) => (s.output = "drive"));
+    expect(getGuildSettings("g3")).toEqual({ output: "drive" });
     updateGuildSettings("g3", (s) => (s.output = undefined));
     expect(getGuildSettings("g3")).toEqual({});
   });
@@ -457,6 +475,142 @@ describe("admin helpers", () => {
       "meetings",
       "report",
       "invite",
+      "servers",
     ]);
+    const servers = snitch?.options?.find((o) => o.name === "servers");
+    expect(
+      servers && "options" in servers
+        ? servers.options?.map((o) => o.name)
+        : [],
+    ).toEqual(["list", "allow", "remove"]);
+  });
+});
+
+describe("allowed servers", () => {
+  const A = "100000000000000001";
+  const B = "100000000000000002";
+  const C = "100000000000000003";
+  const at = (iso: string) => new Date(iso);
+
+  let serversHome: string;
+
+  beforeAll(() => {
+    serversHome = mkdtempSync(join(home, "servers-"));
+    process.env.TRANS_BOT_HOME = serversHome;
+  });
+  afterAll(() => {
+    process.env.TRANS_BOT_HOME = home;
+  });
+
+  it("refuses changes before the file is seeded", () => {
+    expect(serversFileExists()).toBe(false);
+    expect(readServers()).toEqual({ allowed: [], requests: [] });
+    // A file with one server would make the bot leave all the others
+    expect(() => allowServer(C)).toThrow(/Start the bot once/);
+    expect(() => removeServer(A)).toThrow(/Start the bot once/);
+    expect(serversFileExists()).toBe(false);
+  });
+
+  it("seeds every current server as allowed, only once", () => {
+    const now = at("2026-12-10T10:00:00Z");
+    expect(
+      seedServers(
+        [
+          { id: A, name: "Studio" },
+          { id: B, name: "Friends" },
+        ],
+        now,
+      ),
+    ).toBe(true);
+    expect(readServers().allowed).toEqual([
+      { id: A, name: "Studio", addedAt: now.toISOString() },
+      { id: B, name: "Friends", addedAt: now.toISOString() },
+    ]);
+    expect(seedServers([{ id: C }])).toBe(false);
+    expect(isAllowed(A)).toBe(true);
+    expect(isAllowed(C)).toBe(false);
+  });
+
+  it("allows and removes servers", () => {
+    recordRequest({ id: C, name: "Strangers", memberCount: 12 });
+    const first = allowServer(C);
+    expect(first.added).toBe(true);
+    // The name comes from the request, which is then dropped
+    expect(first.server.name).toBe("Strangers");
+    expect(readServers().requests).toEqual([]);
+    expect(isAllowed(C)).toBe(true);
+    expect(allowServer(C, "Renamed")).toMatchObject({
+      added: false,
+      server: { id: C, name: "Renamed" },
+    });
+    expect(readServers().allowed.filter((s) => s.id === C)).toHaveLength(1);
+
+    expect(removeServer(C)?.name).toBe("Renamed");
+    expect(isAllowed(C)).toBe(false);
+    expect(removeServer(C)).toBeUndefined();
+    expect(() => allowServer("general")).toThrow(/not a Discord server id/);
+    expect(isServerId(A)).toBe(true);
+    expect(isServerId("123")).toBe(false);
+  });
+
+  it("keeps the latest request per server and at most 50", () => {
+    recordRequest({ id: C, name: "Old name" }, at("2026-12-10T10:00:00Z"));
+    recordRequest(
+      { id: C, name: "New name", inviterId: "7" },
+      at("2026-12-10T11:00:00Z"),
+    );
+    const requests = readServers().requests;
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      id: C,
+      name: "New name",
+      inviterId: "7",
+      at: "2026-12-10T11:00:00.000Z",
+    });
+
+    for (let i = 0; i < MAX_REQUESTS + 10; i++) {
+      recordRequest(
+        { id: String(200000000000000000n + BigInt(i)) },
+        new Date(Date.parse("2026-12-11T00:00:00Z") + i * 60e3),
+      );
+    }
+    const capped = readServers().requests;
+    expect(capped).toHaveLength(MAX_REQUESTS);
+    // Newest first; the oldest ones (including C) fell off
+    expect(capped[0].id).toBe(String(200000000000000000n + 59n));
+    expect(capped.some((r) => r.id === C)).toBe(false);
+  });
+
+  it("tells the owner once per server per 24 h", () => {
+    const D = "100000000000000004";
+    const t0 = Date.parse("2026-12-12T09:00:00Z");
+    recordRequest({ id: D }, new Date(t0));
+    expect(claimNotification(D, new Date(t0))).toBe(true);
+    expect(claimNotification(D, new Date(t0 + 60e3))).toBe(false);
+    // A new attempt doesn't reset the limit
+    recordRequest({ id: D }, new Date(t0 + 3600e3));
+    expect(claimNotification(D, new Date(t0 + 23 * 3600e3))).toBe(false);
+    expect(claimNotification(D, new Date(t0 + 24 * 3600e3))).toBe(true);
+    // No request, nothing to tell
+    expect(claimNotification("100000000000000009")).toBe(false);
+  });
+
+  it("checks the bot owner: a user or every team member", () => {
+    expect(ownerIdsOf({ id: "1" })).toEqual(["1"]);
+    const members = new Map([
+      ["2", { id: "2" }],
+      ["3", { id: "3" }],
+    ]);
+    expect(ownerIdsOf({ id: "team", members })).toEqual(["2", "3"]);
+    expect(ownerIdsOf(null)).toEqual([]);
+    expect(isBotOwner("3", ["2", "3"])).toBe(true);
+    expect(isBotOwner("4", ["2", "3"])).toBe(false);
+    expect(isBotOwner("1", [])).toBe(false);
+  });
+
+  it("throws on a broken file instead of reading it as empty", () => {
+    writeFileSync(join(serversHome, "servers.json"), "{oops");
+    expect(() => readServers()).toThrow();
+    expect(() => isAllowed(A)).toThrow();
   });
 });

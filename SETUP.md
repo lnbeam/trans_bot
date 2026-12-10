@@ -30,8 +30,7 @@ No GPU needed. Speech recognition runs locally and for free.
    - **Install Link:** choose **None**.
    - **Save Changes**.
 4. **Bot**:
-   - **Public Bot** → turn it off and **Save Changes**. If Discord shows an error, do step 3 first.
-   - A private bot can only be added to servers by its owner (you): open the invite link (step 7) signed in to this Discord account, on a server where you have Manage Server. For anyone else the link fails.
+   - **Public Bot** can stay on: the bot only stays on servers you allowed and leaves any other one (step 7). Off is fine too, then only you can add it.
    - **Privileged Gateway Intents:** don't enable anything, they aren't needed.
    - **Reset Token** → **Copy**. The token is shown **once**; keep it until step 5.
 
@@ -50,7 +49,7 @@ The model is hardcoded: `claude-sonnet-5-5` (`src/app/report/claude.ts`).
 
 ## 3. Google Drive (7 min, once)
 
-> No Google Drive? Skip this step and, once the bot is in, run `/snitch output discord`: results are posted in Discord with `report.md`, `action-points.csv` and `transcript.txt` attached.
+> Google Drive is optional. By default results are posted in Discord with `report.md`, `action-points.csv` and `transcript.txt` attached. For Drive, do this step and, once the bot is in, run `/snitch output drive` (or `both`).
 
 1. https://console.cloud.google.com → project picker at the top → **New Project** → any name → **Create**. Make sure it's the selected project.
 2. **APIs & Services → Library** → find **Google Drive API** → **Enable**.
@@ -154,9 +153,15 @@ The logs should show `Logged in as <Bot name>`.
 
 ## 7. Adding the bot to your Discord server
 
-1. Open the invite link from step 5 (signed in as the bot's owner). If you lost it: `trans-bot discord invite`.
-2. Choose the server → **Authorize** → complete the captcha.
-3. Check that the bot has access to the voice and text channels you need: permissions **View Channel, Send Messages, Attach Files, Connect** (the link grants exactly these).
+The bot only stays on allowed servers (`data/servers.json`). Servers it was on at its first start are allowed automatically; a new one has to be allowed:
+
+1. Easiest: allow your server first. Discord → **User Settings → Advanced → Developer Mode** on, right-click your server → **Copy Server ID**, then `trans-bot servers allow <id>` (the bot must have been started once, step 6).
+2. Open the invite link from step 5. If you lost it: `trans-bot discord invite`.
+3. Choose the server → **Authorize** → complete the captcha.
+4. Skipped step 1? The bot posts that the server isn't allowed, DMs you its id and the command, and leaves. Run `trans-bot servers allow <id>` (or `/snitch servers allow <id>` on a server where the bot already is) and invite it again.
+5. Check that the bot has access to the voice and text channels you need: permissions **View Channel, Send Messages, Attach Files, Connect** (the link grants exactly these).
+
+Someone else invites the bot: it leaves and DMs you (at most once a day per server). Allow it with `/snitch servers allow <id>`, then they invite it again. `/snitch servers list` shows allowed servers and requests; `/snitch servers remove <id>` takes one off and leaves it.
 
 ## 8. Who can use the bot
 
@@ -170,12 +175,12 @@ The logs should show `Logged in as <Bot name>`.
 trans-bot status
 ```
 
-No `— not set` or ✘. The `Drive check` line should show ✔ and your folder's name.
+No `— not set` or ✘ for what you set up. With Google Drive, the `Drive check` line should show ✔ and your folder's name.
 
 In Discord:
 
 1. `/help` → the setup checklist: ✔ on everything you need (the reports channel is optional).
-2. `/snitch output drive|discord|both` → where results go (`drive` is the default; `discord` needs no Google).
+2. `/snitch output discord|drive|both` → where results go (`discord` is the default and needs no Google; `drive` or `both` for Google Drive).
 3. Optional: `/snitch reports-channel #meeting-notes` → meeting notices and results go to one channel, so the channel where people type commands stays clean.
 4. `/snitch show` → every setting at once.
 
@@ -208,16 +213,17 @@ Copy `data/config.json` (all keys, guard it like a password) and `data/sessions/
 
 ## Troubleshooting
 
-| Symptom                           | What to do                                                                                                                                                                                      |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bot is offline                    | `systemctl status trans-bot` / `journalctl -u trans-bot -n 50`. Most often a wrong token: `trans-bot discord token`, then `systemctl restart trans-bot`                                         |
-| No slash commands                 | you lack Manage Server or a role in **Integrations → Snitch** (step 8); or the bot was added without `applications.commands`: add it again via `trans-bot discord invite`                       |
-| Bot doesn't join the channel      | the channel lacks the **Connect** permission for the bot or the bot's role                                                                                                                      |
-| Transcript is empty               | the bot is "deafened" (server deafen) or nobody can be heard; `trans-bot transcribe <file.wav>` checks the model itself                                                                         |
-| Document didn't appear on Drive   | the bot posts the files straight to Discord. Then `trans-bot status` (Drive line). If 7 days have passed, you didn't do **Publish app** (step 3.5): publish it and run `trans-bot google login` |
-| Claude error about balance or key | top up the balance on console.anthropic.com, then `trans-bot report <id>` rebuilds the document                                                                                                 |
-| Bot crashed mid-meeting           | nothing is lost: phrases are written to disk immediately. `/snitch meetings` → `/snitch report <id>` (or `trans-bot meetings` → `trans-bot report <id>`)                                        |
-| Server is slow during a meeting   | low RAM: `free -m`, ~1.5 GB free is needed (the bot itself uses ~1–1.2 GB). Fewer cores for speech recognition: `trans-bot config set asr-threads 1`                                            |
+| Symptom                           | What to do                                                                                                                                                                                                                                                                                     |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bot joins and leaves right away   | the server isn't allowed: `trans-bot servers allow <server id>` (the id is in the bot's DM and logs), then invite it again                                                                                                                                                                     |
+| Bot is offline                    | `systemctl status trans-bot` / `journalctl -u trans-bot -n 50`. Most often a wrong token: `trans-bot discord token`, then `systemctl restart trans-bot`                                                                                                                                        |
+| No slash commands                 | you lack Manage Server or a role in **Integrations → Snitch** (step 8); or the bot was added without `applications.commands`: add it again via `trans-bot discord invite`                                                                                                                      |
+| Bot doesn't join the channel      | the channel lacks the **Connect** permission for the bot or the bot's role                                                                                                                                                                                                                     |
+| Transcript is empty               | the bot is "deafened" (server deafen) or nobody can be heard; `trans-bot transcribe <file.wav>` checks the model itself                                                                                                                                                                        |
+| Document didn't appear on Drive   | the default output is `discord`: run `/snitch output drive` (or `both`). If it is set, the bot posted the files to Discord because Drive failed: `trans-bot status` (Drive line). If 7 days have passed, you didn't do **Publish app** (step 3.5): publish it and run `trans-bot google login` |
+| Claude error about balance or key | top up the balance on console.anthropic.com, then `trans-bot report <id>` rebuilds the document                                                                                                                                                                                                |
+| Bot crashed mid-meeting           | nothing is lost: phrases are written to disk immediately. `/snitch meetings` → `/snitch report <id>` (or `trans-bot meetings` → `trans-bot report <id>`)                                                                                                                                       |
+| Server is slow during a meeting   | low RAM: `free -m`, ~1.5 GB free is needed (the bot itself uses ~1–1.2 GB). Fewer cores for speech recognition: `trans-bot config set asr-threads 1`                                                                                                                                           |
 
 ## What goes where (privacy)
 

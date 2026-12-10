@@ -42,6 +42,7 @@ import {
   usesDrive,
   type OutputMode,
 } from "./guildSettings";
+import { createServerGate } from "./serverGate";
 import { createSnitch } from "./snitch";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -606,6 +607,18 @@ export const runBot = async (
     return reply(interaction, statusText(guild.id), true);
   };
 
+  // Per-server commands appear instantly, global ones can take a while
+  const registerCommands = async (guild: Guild) => {
+    try {
+      await guild.commands.set(commandDefinitions);
+    } catch (error) {
+      console.error(`Could not register commands on ${guild.name}:`, error);
+    }
+  };
+
+  /** The bot is public: it only stays on servers in servers.json */
+  const servers = createServerGate({ client, onAllowed: registerCommands });
+
   const snitch = createSnitch({
     client,
     runningAsrThreads: config.asrThreads,
@@ -613,6 +626,7 @@ export const runBot = async (
       [...sessions.values()].some((session) => session.meta.id === meetingId),
     postResult,
     progress,
+    servers,
   });
 
   client.on(Events.InteractionCreate, (interaction) => {
@@ -651,26 +665,20 @@ export const runBot = async (
     });
   });
 
-  // Per-server commands appear instantly, global ones can take a while
-  const registerCommands = async (guild: Guild) => {
-    try {
-      await guild.commands.set(commandDefinitions);
-    } catch (error) {
-      console.error(`Could not register commands on ${guild.name}:`, error);
-    }
-  };
-  client.once(
-    Events.ClientReady,
-    (ready) =>
-      void (async () => {
-        console.log(
-          `Logged in as ${ready.user.tag}, servers: ${ready.guilds.cache.size}`,
-        );
-        for (const guild of ready.guilds.cache.values())
-          await registerCommands(guild);
-      })(),
-  );
-  client.on(Events.GuildCreate, (guild) => void registerCommands(guild));
+  client.once(Events.ClientReady, (ready) => {
+    console.log(
+      `Logged in as ${ready.user.tag}, servers: ${ready.guilds.cache.size}`,
+    );
+    // Allowed servers get the commands, the others are left
+    servers.start().catch((error: unknown) => {
+      console.error("Checking the allowed servers failed:", error);
+    });
+  });
+  client.on(Events.GuildCreate, (guild) => {
+    servers.onGuildCreate(guild).catch((error: unknown) => {
+      console.error(`Checking server ${guild.id} failed:`, error);
+    });
+  });
 
   await client.login(config.discordToken);
   return client;

@@ -22,6 +22,13 @@ import {
   updateConfig,
 } from "./config";
 import { runBot } from "./discord/bot";
+import {
+  allowServer,
+  isServerId,
+  readServers,
+  removeServer,
+  serversFileExists,
+} from "./discord/servers";
 import { signInWithGoogle } from "./google/oauth";
 import { MeetingSession } from "./meeting/session";
 import { formatDate, formatDuration } from "./meeting/transcript";
@@ -154,6 +161,15 @@ program
       );
       if (folder) console.log(`Drive check:      ✔ "${folder.name}"`);
     }
+    try {
+      console.log(
+        `Allowed servers:  ${serversFileExists() ? readServers().allowed.length : "— all current ones (servers.json is made on the next start)"}`,
+      );
+    } catch (error) {
+      console.log(
+        `Allowed servers:  ✘ ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
     const url = config.discordToken && inviteUrl(config.discordToken);
     if (url) console.log(`\nInvite link: ${url}`);
   });
@@ -182,6 +198,69 @@ discord
     console.log(
       (token && inviteUrl(token)) ||
         "Set the token first: trans-bot discord token",
+    );
+  });
+
+// ---------- servers ----------
+
+const serversCommand = program
+  .command("servers")
+  .description(
+    "Servers the bot may stay on; it leaves any other server (data/servers.json)",
+  );
+serversCommand
+  .command("list", { isDefault: true })
+  .description("Allowed servers and recent requests")
+  .action(() => {
+    if (!serversFileExists()) {
+      console.log(
+        "No servers.json yet: the bot creates it on its next start and allows every server it's on then.",
+      );
+      return;
+    }
+    const { allowed, requests } = readServers();
+    console.log(`Allowed servers (${allowed.length}):`);
+    for (const server of allowed)
+      console.log(`  ${server.id}  ${server.addedAt}  ${server.name ?? ""}`);
+    console.log(`\nRecent requests (${requests.length}):`);
+    for (const request of requests) {
+      const details = [
+        request.name,
+        request.memberCount === undefined
+          ? undefined
+          : `${request.memberCount} members`,
+        request.inviterId ? `added by ${request.inviterId}` : undefined,
+      ].filter(Boolean);
+      console.log(`  ${request.id}  ${request.at}  ${details.join(", ")}`);
+    }
+    if (requests.length)
+      console.log("\nAllow one with: trans-bot servers allow <id>");
+  });
+serversCommand
+  .command("allow <id> [name]")
+  .description("Allow a server; then it can invite the bot again")
+  .action((id: string, name?: string) => {
+    if (!isServerId(id))
+      throw new Error(`${id} is not a Discord server id (a long number)`);
+    const { server, added } = allowServer(id.trim(), name);
+    console.log(
+      `${added ? "Allowed" : "Already allowed:"} ${server.name ? `${server.name} ` : ""}(${server.id}).`,
+    );
+    const token = loadConfig().discordToken;
+    const url = token && inviteUrl(token);
+    console.log(
+      `Ask them to invite the bot again${url ? `: ${url}` : " (trans-bot discord invite)."}`,
+    );
+  });
+serversCommand
+  .command("remove <id>")
+  .description("Take a server off the list; the running bot leaves it")
+  .action((id: string) => {
+    const server = removeServer(id.trim());
+    console.log(
+      server
+        ? `Removed ${server.name ? `${server.name} ` : ""}(${server.id}). The running bot leaves it within a minute.`
+        : `${id} is not in the allowed list.`,
     );
   });
 

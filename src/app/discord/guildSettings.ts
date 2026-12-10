@@ -3,13 +3,13 @@ import { join } from "path";
 import { getHome } from "../config";
 
 /**
- * Where a meeting's result goes: `drive` uploads to Google Drive and posts
- * the link (files in Discord only when Drive fails), `discord` skips Drive
- * and attaches the files, `both` does both.
+ * Where a meeting's result goes: `discord` (default) skips Drive and attaches
+ * the files, `drive` uploads to Google Drive and posts the link (files in
+ * Discord only when Drive fails), `both` does both.
  */
 export const OUTPUT_MODES = ["drive", "discord", "both"] as const;
 export type OutputMode = (typeof OUTPUT_MODES)[number];
-export const DEFAULT_OUTPUT: OutputMode = "drive";
+export const DEFAULT_OUTPUT: OutputMode = "discord";
 
 export const isOutputMode = (value: unknown): value is OutputMode =>
   typeof value === "string" && OUTPUT_MODES.includes(value as OutputMode);
@@ -28,7 +28,7 @@ export interface GuildSettings {
   adminChannelId?: string;
   /** Live transcript phrases; unset = the reports channel */
   liveChannelId?: string;
-  /** Where the meeting result goes; unset = drive */
+  /** Where the meeting result goes; unset = discord */
   output?: OutputMode;
 }
 

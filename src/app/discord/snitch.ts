@@ -14,7 +14,6 @@ import {
   checkDrive,
   envOverrides,
   folderLink,
-  inviteUrlFor,
   isMeetingId,
   listMeetings,
   reprocessMeeting,
@@ -53,6 +52,13 @@ import {
   type GuildSettings,
   type OutputMode,
 } from "./guildSettings";
+import { botInviteLink, type ServerGate } from "./serverGate";
+import {
+  isServerId,
+  readServers,
+  serverLabel,
+  type ServersFile,
+} from "./servers";
 
 /** A Google sign-in link is good for this long; then google-login again */
 const LOGIN_TTL_MS = 15 * 60e3;
@@ -82,6 +88,8 @@ export interface SnitchDeps {
   ) => Promise<string | undefined>;
   /** Processing stages, shown by /status */
   progress: ProgressTracker;
+  /** Allowed servers: owner check, allow, remove */
+  servers: ServerGate;
 }
 
 const errorText = (error: unknown) =>
@@ -144,10 +152,10 @@ const channelText = (id: string | undefined, unset: string) =>
 
 /** What each output mode does, for /snitch show and /snitch output */
 const OUTPUT_TEXT: Record<OutputMode, string> = {
+  discord:
+    "Discord only (the default): report.md, action-points.csv and transcript.txt attached, Google Drive not used",
   drive:
     "Google Drive, link posted in Discord (files attached in Discord only if Drive fails or isn't set up)",
-  discord:
-    "Discord only: report.md, action-points.csv and transcript.txt attached, Google Drive not used",
   both: "Google Drive and Discord: the Drive link plus the files attached",
 };
 
@@ -198,9 +206,15 @@ export const createSnitch = (deps: SnitchDeps) => {
       : "";
   };
 
-  const inviteLink = () => {
-    const id = client.application?.id ?? client.user?.id;
-    return id ? inviteUrlFor(id) : undefined;
+  const inviteLink = () => botInviteLink(client);
+
+  /** Allowed servers, or undefined when servers.json is broken */
+  const allowedCount = () => {
+    try {
+      return readServers().allowed.length;
+    } catch {
+      return undefined;
+    }
   };
 
   // ---------- show ----------
@@ -251,8 +265,9 @@ export const createSnitch = (deps: SnitchDeps) => {
       `**Speech model:** ${isModelPresent(modelDir) ? "✔ in place" : `✘ missing in \`${modelDir}\` (\`trans-bot model download\`)`}`,
       `**Reports channel:** ${channelText(guild.reportsChannelId, "where `/meeting` is used")}`,
       `**Live channel:** ${channelText(guild.liveChannelId, "same as reports")}`,
-      `**Meeting output:** \`${output}\` — ${OUTPUT_TEXT[output]}`,
+      `**Meeting output:** \`${output}\` — ${OUTPUT_TEXT[output]} (\`/snitch output\`)`,
       `**Admin channel:** ${channelText(guild.adminChannelId, "any channel")}`,
+      `**Allowed servers:** ${allowedCount() ?? "✘ servers.json can't be read"} (bot owner: \`/snitch servers list\`)`,
       `**Roles:** ${Object.keys(getRoles(interaction.guildId)).length} people (\`/role list\`)`,
       `**Meetings on this server:** ${meetings.length}${unfinished ? `, ${unfinished} not finished` : ""} (\`/snitch meetings\`)`,
       `**Data folder on the server:** \`${getHome()}\``,
@@ -652,6 +667,88 @@ export const createSnitch = (deps: SnitchDeps) => {
     }
   };
 
+  // ---------- servers (bot owner only) ----------
+
+  const serversList = (interaction: Interaction) => {
+    let servers: ServersFile;
+    try {
+      servers = readServers();
+    } catch (error) {
+      return say(
+        interaction,
+        `✘ servers.json can't be read: ${errorText(error)}`,
+      );
+    }
+    const { timezone } = loadConfig();
+    const when = (iso: string) => {
+      const ms = Date.parse(iso);
+      return Number.isNaN(ms) ? "?" : formatDate(ms, timezone);
+    };
+    const allowed = servers.allowed.map(
+      (server) =>
+        `• ${serverLabel(server)}${client.guilds.cache.has(server.id) ? "" : " · bot not on it"} · since ${when(server.addedAt)}`,
+    );
+    const requests = servers.requests
+      .slice(0, 10)
+      .map(
+        (request) =>
+          `• ${serverLabel(request)}${request.memberCount ? ` · ${request.memberCount} members` : ""}${request.inviterId ? ` · added by <@${request.inviterId}>` : ""} · ${when(request.at)}`,
+      );
+    return say(
+      interaction,
+      [
+        `**Allowed servers (${allowed.length})**`,
+        ...(allowed.length ? allowed : ["none"]),
+        "",
+        `**Recent requests (${servers.requests.length})**`,
+        ...(requests.length ? requests : ["none"]),
+        "-# `/snitch servers allow <id>` · `/snitch servers remove <id>`",
+      ].join("\n"),
+    );
+  };
+
+  const serversCommand = async (
+    interaction: Interaction,
+    sub: string,
+  ): Promise<unknown> => {
+    // A bot-owner check, not a server permission: these change every server
+    if (!(await deps.servers.isOwner(interaction.user.id))) {
+      return say(interaction, "Only the bot's owner can manage servers.");
+    }
+    if (sub === "list") return serversList(interaction);
+    const id = interaction.options.getString("id", true).trim();
+    if (!isServerId(id)) {
+      return say(interaction, `\`${id}\` is not a server id (a long number).`);
+    }
+    if (sub === "allow") {
+      const { server, added } = await deps.servers.allow(id);
+      const invite = inviteLink();
+      return say(
+        interaction,
+        `${added ? "✔ Allowed" : "Already allowed:"} ${serverLabel(server)}. Ask them to invite the bot again${invite ? `: <${invite}>` : " (link: `/snitch invite`)."}`,
+      );
+    }
+    if (sub === "remove") {
+      const { server, leave } = deps.servers.remove(id);
+      if (!server && !leave) {
+        return say(interaction, `\`${id}\` is not in the allowed list.`);
+      }
+      let leaving = "The bot isn't on it.";
+      if (leave)
+        leaving =
+          id === interaction.guildId
+            ? "Leaving this server now."
+            : "Leaving it now.";
+      await say(
+        interaction,
+        `${server ? `✔ Removed ${serverLabel(server)} from the allowed servers.` : `\`${id}\` wasn't in the allowed list.`} ${leaving}`,
+      );
+      await leave?.();
+      return undefined;
+    }
+    return say(interaction, `Unknown subcommand ${sub}.`);
+  };
+
   // ---------- dispatch ----------
 
   const handle = async (
@@ -675,6 +772,8 @@ export const createSnitch = (deps: SnitchDeps) => {
         `\`/snitch\` only works in <#${adminChannelId}> on this server.`,
       );
     }
+    if (interaction.options.getSubcommandGroup(false) === "servers")
+      return serversCommand(interaction, sub);
 
     switch (sub) {
       case "show":
@@ -747,6 +846,33 @@ export const createSnitch = (deps: SnitchDeps) => {
   const autocomplete = async (interaction: AutocompleteInteraction) => {
     const focused = interaction.options.getFocused(true);
     const query = focused.value.toLowerCase();
+    if (interaction.options.getSubcommandGroup(false) === "servers") {
+      // Server names and ids are for the bot owner only
+      if (!(await deps.servers.isOwner(interaction.user.id)))
+        return interaction.respond([]);
+      let servers: ServersFile;
+      try {
+        servers = readServers();
+      } catch {
+        return interaction.respond([]);
+      }
+      const list =
+        interaction.options.getSubcommand(false) === "allow"
+          ? servers.requests
+          : servers.allowed;
+      return interaction.respond(
+        list
+          .map((server) => ({
+            name: (server.name
+              ? `${server.name} · ${server.id}`
+              : server.id
+            ).slice(0, 100),
+            value: server.id,
+          }))
+          .filter((choice) => choice.name.toLowerCase().includes(query))
+          .slice(0, 25),
+      );
+    }
     if (focused.name === "zone") {
       const zones = ["UTC", ...Intl.supportedValuesOf("timeZone")];
       return interaction.respond(
@@ -814,13 +940,15 @@ export const createSnitch = (deps: SnitchDeps) => {
         "",
         "**Setup (admins)**",
         `${mark(Boolean(anthropicApiKey))} Claude key — \`/snitch claude-key\``,
-        `Output: \`${output}\` — \`/snitch output drive|discord|both\``,
+        `Output: \`${output}\` — \`/snitch output discord|drive|both\` (default \`${DEFAULT_OUTPUT}\`)`,
         ...(usesDrive(output)
           ? [
               `${mark(Boolean(google.refreshToken))} Google — \`/snitch google-client\` → \`/snitch google-login\` → \`/snitch google-code\``,
               `${mark(Boolean(google.folderId))} Drive folder — \`/snitch drive-folder\``,
             ]
-          : ["Google and Drive folder are not needed with output `discord`."]),
+          : [
+              "Google and Drive folder are not needed with output `discord`; for Google Drive use `/snitch output drive` or `both`.",
+            ]),
         `${mark(Boolean(guild?.reportsChannelId))} Reports channel (optional, keeps chats clean) — \`/snitch reports-channel\``,
         "`/snitch show` — every setting and link.",
       );

@@ -1,12 +1,12 @@
 # trans-bot
 
-A self-hosted Discord bot for meetings: it joins a voice channel, transcribes each participant's speech **locally** (NVIDIA Parakeet TDT v3), writes meeting notes with **Claude Sonnet** after the meeting, and puts everything into a separate folder on **Google Drive**.
+A self-hosted Discord bot for meetings: it joins a voice channel, transcribes each participant's speech **locally** (NVIDIA Parakeet TDT v3), writes meeting notes with **Claude Sonnet** after the meeting, and posts them in the **Discord** channel as files (or puts them into a folder on **Google Drive**).
 
 Audio never leaves your server: speech recognition runs locally. Only the transcript text goes out, to the Claude API, for the summary.
 
 ## What you get after a meeting
 
-A folder named `2026-12-10 14:00 — <meeting title>` appears on Google Drive:
+By default the notes are posted in Discord as `report.md`, `action-points.csv` and `transcript.txt`. With `/snitch output drive` a folder named `2026-12-10 14:00 — <meeting title>` appears on Google Drive instead:
 
 | File                                   | What's inside                                                                                                                                                                                                                                                                                                                                                              |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -19,7 +19,7 @@ If Claude couldn't write the notes (no key, API error), the folder only gets `tr
 
 Notes are always in English, whatever language the meeting was held in. The transcript stays word for word in the language people spoke.
 
-Where the result goes is chosen per server with `/snitch output`: `drive` (default; the Drive link in Discord, and if Drive isn't set up or fails the files are attached instead), `discord` (no Google at all: `report.md`, `action-points.csv` and `transcript.txt` attached in Discord) or `both`. Files over Discord's 10 MB limit aren't attached, they stay on the server. Everything is also saved on the server in `data/sessions/<id>/` (`segments.jsonl`, `transcript.txt`, `report.md`, `report.json`, `action-points.csv`).
+Where the result goes is chosen per server with `/snitch output`: `discord` (default, no Google at all: `report.md`, `action-points.csv` and `transcript.txt` attached in Discord), `drive` (the Drive link in Discord; if Drive isn't set up or fails, the files are attached instead) or `both`. Files over Discord's 10 MB limit aren't attached, they stay on the server. Everything is also saved on the server in `data/sessions/<id>/` (`segments.jsonl`, `transcript.txt`, `report.md`, `report.json`, `action-points.csv`).
 
 ## Discord commands
 
@@ -51,7 +51,7 @@ Once the bot runs (the Discord token and the speech model are set on the server)
 | `/snitch show`                                | everything the bot knows: invite link, Claude key (masked), Google account, Drive folder check, channels, counts        |
 | `/snitch reports-channel [#channel]`          | where "recording started/ended" and the result go; empty = the channel where `/meeting` was used                        |
 | `/snitch live-channel [#channel]`             | where the live transcript goes; empty = the reports channel                                                             |
-| `/snitch output drive\|discord\|both`         | where the result goes on this server: `drive` (default, link in Discord), `discord` (files attached, no Google), `both` |
+| `/snitch output discord\|drive\|both`         | where the result goes on this server: `discord` (default, files attached, no Google), `drive` (link in Discord), `both` |
 | `/snitch admin-channel [#channel]`            | allow `/snitch` only in one channel; empty = anywhere                                                                   |
 | `/snitch google-client`                       | Google OAuth Client ID and secret (a form; the secret is never shown back)                                              |
 | `/snitch google-login`, `/snitch google-code` | connect Google: open the link, allow, copy the address of the page that fails to load, paste it in the form             |
@@ -64,11 +64,23 @@ Once the bot runs (the Discord token and the speech model are set on the server)
 | `/snitch meetings`                            | the last 10 meetings on this server: date, title, duration, Drive link, id                                              |
 | `/snitch report <id>`                         | build the document again for a saved meeting; posted like after `/meeting stop`, `/status` shows the progress           |
 | `/snitch invite`                              | link that adds the bot to a server                                                                                      |
+| `/snitch servers list`                        | **bot owner only:** allowed servers and recent requests                                                                 |
+| `/snitch servers allow <id>`                  | **bot owner only:** allow a server (autocomplete from requests); then they invite the bot again                         |
+| `/snitch servers remove <id>`                 | **bot owner only:** take a server off the list; the bot leaves it                                                       |
 
 - With a **reports channel** set, `/meeting` and `/role` answers are only shown to the person who typed them, and the public notices plus the final result go to the reports channel. The command channel stays clean.
 - Changes apply right away (also to a meeting in progress), except ASR threads. The CLI and `/snitch` write the same `data/config.json`; per-server channels and output live in `data/guilds.json`.
 - The Discord token can't be changed from Discord: it's the bot's own credential, use `trans-bot discord token` on the server.
-- Claude key, Google and the Drive folder are shared by all servers the bot is on; with `/snitch output discord` a server doesn't need Google at all.
+- Claude key, Google and the Drive folder are shared by all servers the bot is on; with the default output `discord` a server doesn't need Google at all.
+
+## Public bot and allowed servers
+
+The bot can be **Public** (anyone with the invite link can add it), but it only stays on servers in `data/servers.json`:
+
+- On the first start with this feature, every server the bot is on is allowed (logged), so an update never makes it leave your servers.
+- When it's added to any other server, it posts one short message there, leaves, and DMs the bot owner (the app owner, or every member of its team) the server's name, id, member count, who added it if known, and the command to allow it. At most one DM per server per 24 h; requests are kept in the same file (latest 50).
+- To allow a server: `/snitch servers allow <id>` (or `trans-bot servers allow <id>`), then they invite the bot again.
+- `/snitch servers …` checks that you are the bot owner; Manage Server isn't enough. The running bot re-reads the file every minute, so CLI changes apply within a minute and removed servers are left.
 
 ## Installing on a VPS (Docker)
 
@@ -107,7 +119,7 @@ There's an example systemd unit for autostart: [deploy/trans-bot.service](deploy
 1. https://discord.com/developers/applications → **New Application**.
 2. **Bot** → **Reset Token** → copy the token (`setup` will ask for it).
 3. You **don't** need to enable privileged intents.
-4. Optional: **Bot → Public Bot** off, so only you (the app owner) can add the bot to servers.
+4. **Bot → Public Bot** can stay on: the bot leaves servers that aren't allowed (see [Public bot and allowed servers](#public-bot-and-allowed-servers)).
 5. After `setup` the bot shows an invite link (or `trans-bot discord invite`). Permissions: View Channel, Send Messages, Attach Files, Connect.
 
 ### 2. Claude API key
@@ -137,6 +149,9 @@ In Docker: `docker compose exec trans-bot trans-bot <command>` (or `docker compo
 | `status`                          | all settings (secrets hidden) + Drive folder access check + invite link                                                                                                                                |
 | `discord token`                   | new bot token (asked hidden, so it doesn't stay in shell history)                                                                                                                                      |
 | `discord invite`                  | link to add the bot to a server                                                                                                                                                                        |
+| `servers`                         | allowed servers and recent requests                                                                                                                                                                    |
+| `servers allow <id> [name]`       | allow a server; the running bot picks it up within a minute                                                                                                                                            |
+| `servers remove <id>`             | take a server off the list; the running bot leaves it within a minute                                                                                                                                  |
 | `claude key`                      | new Claude API key                                                                                                                                                                                     |
 | `google login`                    | connect (or reconnect) a Google account                                                                                                                                                                |
 | `google folder <link\|id\|root>`  | change the Drive folder                                                                                                                                                                                |

@@ -16,7 +16,7 @@ Self-hosted Discord bot: records voice meetings, recognizes speech locally with 
 - `src/app/cli.ts` — CLI entry (commander)
 - `src/app/config.ts` — `data/config.json` (`TRANS_BOT_HOME` moves the data folder), env overrides
 - `src/app/asr/` — Parakeet through sherpa-onnx (`decodeAsync`, so voice receiving isn't blocked), model download
-- `src/app/discord/` — slash commands, voice connection, meeting lifecycle; `snitch.ts` is the `/snitch` admin command, `guildSettings.ts` the per-server channels (`data/guilds.json`)
+- `src/app/discord/` — slash commands, voice connection, meeting lifecycle; `snitch.ts` is the `/snitch` admin command, `guildSettings.ts` the per-server channels (`data/guilds.json`); `servers.ts` + `serverGate.ts` the server allowlist (`data/servers.json`: the bot leaves servers that aren't allowed and DMs its owner)
 - `src/app/admin.ts` — settings and checks shared by the CLI and `/snitch` (invite link, Drive check, folder, `config set` values, meeting list, re-processing)
 - `src/app/meeting/` — `MeetingSession` (session.json + segments.jsonl per meeting), roles, transcript formatting
 - `src/app/report/` — Claude call (structured output, zod schema), document blocks → HTML (Google Doc) / Markdown / CSV

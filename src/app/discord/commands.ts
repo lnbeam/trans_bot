@@ -142,16 +142,16 @@ export const snitchCommand = new SlashCommandBuilder()
     sub
       .setName("output")
       .setDescription(
-        "Where meeting results go: Google Drive, Discord, or both",
+        "Where meeting results go: Discord (default), Google Drive, or both",
       )
       .addStringOption((option) =>
         option
           .setName("mode")
-          .setDescription("drive (default), discord (files attached), or both")
+          .setDescription("discord (default, files attached), drive, or both")
           .setRequired(true)
           .addChoices(
-            { name: "drive", value: "drive" },
             { name: "discord", value: "discord" },
+            { name: "drive", value: "drive" },
             { name: "both", value: "both" },
           ),
       ),
@@ -245,6 +245,40 @@ export const snitchCommand = new SlashCommandBuilder()
   )
   .addSubcommand((sub) =>
     sub.setName("invite").setDescription("Link that adds the bot to a server"),
+  )
+  .addSubcommandGroup((group) =>
+    group
+      .setName("servers")
+      .setDescription("Bot owner only: servers allowed to use the bot")
+      .addSubcommand((sub) =>
+        sub
+          .setName("list")
+          .setDescription("Allowed servers and recent requests"),
+      )
+      .addSubcommand((sub) =>
+        sub
+          .setName("allow")
+          .setDescription("Allow a server; then it can invite the bot again")
+          .addStringOption((option) =>
+            option
+              .setName("id")
+              .setDescription("Server id (from the DM or the requests list)")
+              .setRequired(true)
+              .setAutocomplete(true),
+          ),
+      )
+      .addSubcommand((sub) =>
+        sub
+          .setName("remove")
+          .setDescription("Take a server off the list; the bot leaves it")
+          .addStringOption((option) =>
+            option
+              .setName("id")
+              .setDescription("Server id")
+              .setRequired(true)
+              .setAutocomplete(true),
+          ),
+      ),
   );
 
 export const commandDefinitions = [
