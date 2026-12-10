@@ -172,7 +172,7 @@ export const runBot = async (
             session.setState("disconnected");
             await send(
               session,
-              "⚠️ Мене відключили від голосового каналу. Мітинг **не завершено**: `/meeting start` — повернути мене у твій канал, `/meeting stop` — завершити й зробити документ.",
+              "⚠️ I was disconnected from the voice channel. The meeting is **not over**: `/meeting start` brings me back to your channel, `/meeting stop` ends it and makes the document.",
             );
           }
         }
@@ -196,7 +196,7 @@ export const runBot = async (
       session.enterVoiceChannel(newState.channel.id, newState.channel.name);
       void send(
         session,
-        `🔀 Мене перенесли в <#${newState.channel.id}>, продовжую запис цього ж мітингу.`,
+        `🔀 Moved to <#${newState.channel.id}>, still recording the same meeting.`,
       );
     }
   });
@@ -228,14 +228,14 @@ export const runBot = async (
       const result = await processMeeting(session, config, (line) =>
         console.log(`[${session.meta.id}] ${line}`),
       );
-      const title = result.report?.title ?? session.meta.title ?? "Мітинг";
+      const title = result.report?.title ?? session.meta.title ?? "Meeting";
       const parts = [
-        `📄 **${title}** — ${formatDuration(session.getRecordedSeconds())}, фраз: ${session.getSegments().length}`,
+        `📄 **${title}** — ${formatDuration(session.getRecordedSeconds())}, ${session.getSegments().length} phrases`,
       ];
       if (result.driveFolderUrl)
         parts.push(`📁 Google Drive: ${result.driveFolderUrl}`);
       if (result.reportError)
-        parts.push(`⚠️ Документ не зроблено: ${result.reportError}`);
+        parts.push(`⚠️ Document not created: ${result.reportError}`);
       if (result.driveError)
         parts.push(`⚠️ Google Drive: ${result.driveError}`);
 
@@ -258,7 +258,7 @@ export const runBot = async (
       console.error("Processing failed:", error);
       await send(
         session,
-        `⚠️ Не вдалося обробити мітинг: ${error instanceof Error ? error.message : String(error)}\nЗапис збережено на сервері, id: \`${session.meta.id}\` (trans-bot report ${session.meta.id}).`,
+        `⚠️ Could not process the meeting: ${error instanceof Error ? error.message : String(error)}\nThe recording is saved on the server, id: \`${session.meta.id}\` (trans-bot report ${session.meta.id}).`,
       );
     } finally {
       sessions.delete(session.meta.guildId);
@@ -268,7 +268,7 @@ export const runBot = async (
   const handleMeeting = async (interaction: ChatInputCommandInteraction) => {
     const guild = interaction.guild;
     if (!guild)
-      return reply(interaction, "Ця команда працює лише на сервері.", true);
+      return reply(interaction, "This command only works in a server.", true);
     const session = sessions.get(guild.id);
     const sub = interaction.options.getSubcommand();
 
@@ -279,12 +279,12 @@ export const runBot = async (
           : await guild.members.fetch(interaction.user.id);
       const channel = member.voice.channel;
       if (!channel)
-        return reply(interaction, "Спочатку зайди в голосовий канал.", true);
+        return reply(interaction, "Join a voice channel first.", true);
 
       if (session?.state === "ended") {
         return reply(
           interaction,
-          "Ще обробляю попередній мітинг, спробуй за хвилину.",
+          "Still processing the previous meeting, try again in a minute.",
           true,
         );
       }
@@ -293,14 +293,14 @@ export const runBot = async (
         await connect(session, channel);
         session.setState("recording");
         return interaction.editReply(
-          `🔴 Повернувся в <#${channel.id}>, продовжую той самий мітинг.`,
+          `🔴 Back in <#${channel.id}>, continuing the same meeting.`,
         );
       }
       if (session) {
         const current = session.meta.voiceChannels.at(-1);
         return reply(
           interaction,
-          `Мітинг уже йде в <#${current?.id}>. Перетягни мене або \`/meeting stop\`.`,
+          `A meeting is already running in <#${current?.id}>. Drag me over or use \`/meeting stop\`.`,
           true,
         );
       }
@@ -323,64 +323,64 @@ export const runBot = async (
         getVoiceConnection(guild.id)?.destroy();
         console.error("Could not join the voice channel:", error);
         return interaction.editReply(
-          "Не вдалося зайти в голосовий канал. Перевір, що в бота є права Connect і View Channel.",
+          "Could not join the voice channel. Check that the bot has the Connect and View Channel permissions.",
         );
       }
       return interaction.editReply(
-        `🔴 **Іде запис і транскрипція** в <#${channel.id}>. Усе, що тут кажуть, потрапить у документ мітингу.\n\`/meeting pause\` · \`/meeting resume\` · \`/meeting stop\``,
+        `🔴 **Recording and transcribing** in <#${channel.id}>. Everything said here goes into the meeting document.\n\`/meeting pause\` · \`/meeting resume\` · \`/meeting stop\``,
       );
     }
 
     if (!session || session.state === "ended") {
       return reply(
         interaction,
-        "Зараз мітинг не записується. `/meeting start` — почати.",
+        "No meeting is being recorded. Use `/meeting start` to begin.",
         true,
       );
     }
 
     if (sub === "pause") {
       if (session.state === "paused")
-        return reply(interaction, "Вже на паузі.", true);
+        return reply(interaction, "Already paused.", true);
       if (session.state === "disconnected") {
         return reply(
           interaction,
-          "Мене відключили від каналу, запис і так не йде.",
+          "I was disconnected from the channel, nothing is being recorded anyway.",
           true,
         );
       }
       session.setState("paused");
       return reply(
         interaction,
-        "⏸ Пауза: голос не записується. `/meeting resume` — продовжити.",
+        "⏸ Paused: voice is not recorded. Use `/meeting resume` to continue.",
       );
     }
 
     if (sub === "resume") {
       if (session.state === "recording")
-        return reply(interaction, "Запис і так іде.", true);
+        return reply(interaction, "Already recording.", true);
       if (session.state === "disconnected") {
         return reply(
           interaction,
-          "Мене відключили від каналу. `/meeting start` — повернути мене.",
+          "I was disconnected from the channel. Use `/meeting start` to bring me back.",
           true,
         );
       }
       session.setState("recording");
-      return reply(interaction, "🔴 Продовжую запис.");
+      return reply(interaction, "🔴 Recording again.");
     }
 
     if (sub === "status") {
       const states = {
-        recording: "🔴 запис",
-        paused: "⏸ пауза",
-        disconnected: "⚠️ бота відключили",
-        ended: "обробка",
+        recording: "🔴 recording",
+        paused: "⏸ paused",
+        disconnected: "⚠️ bot disconnected",
+        ended: "processing",
       };
       const channel = session.meta.voiceChannels.at(-1);
       return reply(
         interaction,
-        `${states[session.state]} · <#${channel?.id}> · ${formatDuration(session.getRecordedSeconds())} · фраз: ${session.getSegments().length}`,
+        `${states[session.state]} · <#${channel?.id}> · ${formatDuration(session.getRecordedSeconds())} · ${session.getSegments().length} phrases`,
         true,
       );
     }
@@ -388,7 +388,7 @@ export const runBot = async (
     if (sub === "stop") {
       await reply(
         interaction,
-        "⏹ Мітинг завершено. Роблю документ, це займе хвилину-дві…",
+        "⏹ Meeting ended. Making the document, this takes a minute or two…",
       );
       await finishMeeting(session, guild);
     }
@@ -398,7 +398,7 @@ export const runBot = async (
   const handleRole = async (interaction: ChatInputCommandInteraction) => {
     const guild = interaction.guild;
     if (!guild)
-      return reply(interaction, "Ця команда працює лише на сервері.", true);
+      return reply(interaction, "This command only works in a server.", true);
     const sub = interaction.options.getSubcommand();
     if (sub === "set") {
       const user = interaction.options.getUser("user", true);
@@ -409,14 +409,14 @@ export const runBot = async (
     if (sub === "remove") {
       const user = interaction.options.getUser("user", true);
       removeRole(guild.id, user.id);
-      return reply(interaction, `Роль <@${user.id}> прибрано.`);
+      return reply(interaction, `Removed the role of <@${user.id}>.`);
     }
     const roles = Object.entries(getRoles(guild.id));
     return reply(
       interaction,
       roles.length
         ? roles.map(([userId, role]) => `<@${userId}> — ${role}`).join("\n")
-        : "Ролей ще немає. `/role set` — задати.",
+        : "No roles yet. Use `/role set` to add one.",
       true,
     );
   };
@@ -431,7 +431,7 @@ export const runBot = async (
           : undefined;
     handler?.(interaction).catch(async (error: unknown) => {
       console.error(`/${interaction.commandName} failed:`, error);
-      const content = "⚠️ Щось пішло не так, деталі в логах бота.";
+      const content = "⚠️ Something went wrong, details are in the bot logs.";
       if (interaction.deferred || interaction.replied) {
         await interaction
           .followUp({ content, flags: MessageFlags.Ephemeral })
