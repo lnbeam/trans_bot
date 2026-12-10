@@ -42,10 +42,15 @@ import { formatDate, formatDuration } from "../meeting/transcript";
 import type { ProcessResult } from "../pipeline";
 import { checkClaudeKey, MODEL } from "../report/claude";
 import {
+  DEFAULT_OUTPUT,
   getGuildSettings,
+  outputModeFor,
+  parseOutputMode,
   reportsChannelFor,
   updateGuildSettings,
+  usesDrive,
   type GuildSettings,
+  type OutputMode,
 } from "./guildSettings";
 
 /** A Google sign-in link is good for this long; then google-login again */
@@ -69,7 +74,11 @@ export interface SnitchDeps {
   /** Whether a meeting is being recorded or processed right now */
   isActive: (meetingId: string) => boolean;
   /** Posts a finished meeting the same way /meeting stop does */
-  postResult: (session: MeetingSession, result: ProcessResult) => Promise<void>;
+  postResult: (
+    session: MeetingSession,
+    result: ProcessResult,
+    output: OutputMode,
+  ) => Promise<void>;
 }
 
 const errorText = (error: unknown) =>
@@ -122,8 +131,22 @@ const textField = (options: {
   return label;
 };
 
+type ChannelSetting = keyof Pick<
+  GuildSettings,
+  "reportsChannelId" | "adminChannelId" | "liveChannelId"
+>;
+
 const channelText = (id: string | undefined, unset: string) =>
   id ? `<#${id}>` : unset;
+
+/** What each output mode does, for /snitch show and /snitch output */
+const OUTPUT_TEXT: Record<OutputMode, string> = {
+  drive:
+    "Google Drive, link posted in Discord (files attached in Discord only if Drive fails or isn't set up)",
+  discord:
+    "Discord only: report.md, action-points.csv and transcript.txt attached, Google Drive not used",
+  both: "Google Drive and Discord: the Drive link plus the files attached",
+};
 
 /**
  * `/snitch`: the CLI's settings, from Discord. Writes go through the same
@@ -189,6 +212,7 @@ export const createSnitch = (deps: SnitchDeps) => {
     const meetings = listMeetings(interaction.guildId);
     const unfinished = meetings.filter((m) => m.state !== "ended").length;
     const invite = inviteLink();
+    const output = outputModeFor(guild);
 
     let account =
       "✘ not connected — `/snitch google-client`, then `/snitch google-login`";
@@ -224,6 +248,7 @@ export const createSnitch = (deps: SnitchDeps) => {
       `**Speech model:** ${isModelPresent(modelDir) ? "✔ in place" : `✘ missing in \`${modelDir}\` (\`trans-bot model download\`)`}`,
       `**Reports channel:** ${channelText(guild.reportsChannelId, "where `/meeting` is used")}`,
       `**Live channel:** ${channelText(guild.liveChannelId, "same as reports")}`,
+      `**Meeting output:** \`${output}\` — ${OUTPUT_TEXT[output]}`,
       `**Admin channel:** ${channelText(guild.adminChannelId, "any channel")}`,
       `**Roles:** ${Object.keys(getRoles(interaction.guildId)).length} people (\`/role list\`)`,
       `**Meetings on this server:** ${meetings.length}${unfinished ? `, ${unfinished} not finished` : ""} (\`/snitch meetings\`)`,
@@ -242,7 +267,7 @@ export const createSnitch = (deps: SnitchDeps) => {
 
   const setChannel = (
     interaction: Interaction,
-    key: keyof GuildSettings,
+    key: ChannelSetting,
   ): Promise<unknown> => {
     const channel = interaction.options.getChannel("channel");
     updateGuildSettings(interaction.guildId, (s) => {
@@ -269,6 +294,31 @@ export const createSnitch = (deps: SnitchDeps) => {
       channel
         ? `\`/snitch\` now only works in <#${channel.id}>. \`/snitch admin-channel\` works everywhere, so you can't lock yourself out.`
         : "Reset: `/snitch` works in any channel.",
+    );
+  };
+
+  // ---------- output ----------
+
+  const setOutput = (interaction: Interaction) => {
+    let mode: OutputMode;
+    try {
+      mode = parseOutputMode(interaction.options.getString("mode", true));
+    } catch (error) {
+      return say(interaction, `✘ ${errorText(error)}`);
+    }
+    updateGuildSettings(interaction.guildId, (s) => {
+      // The default isn't stored, so a reset server drops out of guilds.json
+      s.output = mode === DEFAULT_OUTPUT ? undefined : mode;
+    });
+    const { google } = loadConfig();
+    const driveReady = Boolean(google.refreshToken && google.folderId);
+    const warning =
+      usesDrive(mode) && !driveReady
+        ? "\n⚠️ Google Drive isn't set up yet (`/snitch google-client` → `/snitch google-login` → `/snitch drive-folder`), so for now the files are attached in Discord."
+        : "";
+    return say(
+      interaction,
+      `✔ Meeting output: \`${mode}\` — ${OUTPUT_TEXT[mode]}. Applies to the next meeting that ends, also one in progress.${warning}`,
     );
   };
 
@@ -564,10 +614,12 @@ export const createSnitch = (deps: SnitchDeps) => {
     );
     reprocessing.add(id);
     try {
-      const { session, result } = await reprocessMeeting(id, (line) =>
-        console.log(`[${id}] ${line}`),
-      );
-      await deps.postResult(session, result);
+      const output = outputModeFor(getGuildSettings(interaction.guildId));
+      const { session, result } = await reprocessMeeting(id, {
+        log: (line) => console.log(`[${id}] ${line}`),
+        drive: usesDrive(output),
+      });
+      await deps.postResult(session, result, output);
       const where = reportsChannelFor(
         getGuildSettings(interaction.guildId),
         session.meta.textChannelId,
@@ -617,6 +669,8 @@ export const createSnitch = (deps: SnitchDeps) => {
         return setChannel(interaction, "adminChannelId");
       case "live-channel":
         return setChannel(interaction, "liveChannelId");
+      case "output":
+        return setOutput(interaction);
       case "drive-folder":
         return driveFolder(interaction);
       case "google-client":
@@ -716,11 +770,17 @@ export const createSnitch = (deps: SnitchDeps) => {
     const guild = interaction.inCachedGuild()
       ? getGuildSettings(interaction.guildId)
       : undefined;
+    const output = outputModeFor(guild ?? {});
     const notesWhere = guild?.reportsChannelId
       ? `in <#${guild.reportsChannelId}>`
       : "in the channel where you started";
+    const notesOn = {
+      drive: "notes on Google Drive",
+      discord: "notes posted in Discord",
+      both: "notes on Google Drive and in Discord",
+    }[output];
     const lines = [
-      "**Snitch** records voice meetings, transcribes everyone separately and turns it into notes on Google Drive: summary, decisions, action points, full transcript.",
+      `**Snitch** records voice meetings, transcribes everyone separately and turns it into ${notesOn}: summary, decisions, action points, full transcript.`,
       "",
       "**Record a meeting**",
       "1. Join a voice channel.",
@@ -737,8 +797,13 @@ export const createSnitch = (deps: SnitchDeps) => {
         "",
         "**Setup (admins)**",
         `${mark(Boolean(anthropicApiKey))} Claude key — \`/snitch claude-key\``,
-        `${mark(Boolean(google.refreshToken))} Google — \`/snitch google-client\` → \`/snitch google-login\` → \`/snitch google-code\``,
-        `${mark(Boolean(google.folderId))} Drive folder — \`/snitch drive-folder\``,
+        `Output: \`${output}\` — \`/snitch output drive|discord|both\``,
+        ...(usesDrive(output)
+          ? [
+              `${mark(Boolean(google.refreshToken))} Google — \`/snitch google-client\` → \`/snitch google-login\` → \`/snitch google-code\``,
+              `${mark(Boolean(google.folderId))} Drive folder — \`/snitch drive-folder\``,
+            ]
+          : ["Google and Drive folder are not needed with output `discord`."]),
         `${mark(Boolean(guild?.reportsChannelId))} Reports channel (optional, keeps chats clean) — \`/snitch reports-channel\``,
         "`/snitch show` — every setting and link.",
       );

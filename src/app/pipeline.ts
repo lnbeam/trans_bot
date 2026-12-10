@@ -20,7 +20,19 @@ export interface ProcessResult {
   driveFolderUrl?: string;
   driveError?: string;
   /** Local copies, always written */
-  files: { transcript: string; markdown?: string; json?: string };
+  files: {
+    transcript: string;
+    markdown?: string;
+    json?: string;
+    /** Only when there are action items */
+    actionPoints?: string;
+  };
+}
+
+export interface ProcessOptions {
+  log?: (line: string) => void;
+  /** False: keep everything local (and in Discord), don't touch Google Drive */
+  drive?: boolean;
 }
 
 const safeName = (text: string) =>
@@ -31,15 +43,17 @@ const safeName = (text: string) =>
     .slice(0, 80);
 
 /**
- * After /meeting stop: Claude writes the notes, then everything goes to a new
- * folder on Google Drive. Each step that fails is reported, and whatever was
- * produced before it is still saved locally in the meeting folder.
+ * After /meeting stop: Claude writes the notes, then (unless `drive` is
+ * false) everything goes to a new folder on Google Drive. Each step that
+ * fails is reported, and whatever was produced before it is still saved
+ * locally in the meeting folder.
  */
 export const processMeeting = async (
   session: MeetingSession,
   config: AppConfig,
-  log: (line: string) => void = () => undefined,
+  options: ProcessOptions = {},
 ): Promise<ProcessResult> => {
+  const { log = () => undefined, drive: uploadToDrive = true } = options;
   const timeZone = config.timezone;
   const transcriptText = buildTranscriptFile(session, timeZone);
   const transcriptPath = join(session.dir, "transcript.txt");
@@ -70,12 +84,20 @@ export const processMeeting = async (
         result.files.json,
         `${JSON.stringify(result.report, null, 2)}\n`,
       );
+      if (result.report.actionItems.length > 0) {
+        result.files.actionPoints = join(session.dir, "action-points.csv");
+        writeFileSync(
+          result.files.actionPoints,
+          renderActionItemsCsv(result.report),
+        );
+      }
     } catch (error) {
       result.reportError =
         error instanceof Error ? error.message : String(error);
     }
   }
 
+  if (!uploadToDrive) return result;
   const { google } = config;
   if (!google.refreshToken || !google.folderId) {
     result.driveError =

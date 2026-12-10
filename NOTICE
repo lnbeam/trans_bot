@@ -1,0 +1,31 @@
+trans_bot
+Copyright (c) 2026 lnbeam (https://github.com/lnbeam/trans_bot)
+
+Licensing overview
+------------------
+
+1. Own code: PolyForm Noncommercial License 1.0.0
+   The code written for this project is licensed under the PolyForm
+   Noncommercial License 1.0.0 (see LICENSE, or
+   https://polyformproject.org/licenses/noncommercial/1.0.0).
+   Free for noncommercial use; commercial use is not permitted.
+
+2. Upstream code: MIT
+   This project is built on discord-speech-recognition by Rei-x
+   (https://github.com/Rei-x/discord-speech-recognition),
+   Copyright (c) 2022 Bartosz Gotowski, licensed under the MIT License.
+   Files originally from that project (src/bot, src/utils, src/index.ts)
+   remain available under the MIT License from the upstream repository.
+   The original MIT license text is kept in
+   LICENSES/MIT-discord-speech-recognition.txt.
+
+3. Speech model: CC-BY-4.0 (not included)
+   The speech recognition model, NVIDIA Parakeet TDT 0.6B v3, is licensed
+   under the Creative Commons Attribution 4.0 International License
+   (CC-BY-4.0). It is downloaded during setup and is not included in this
+   repository.
+
+4. sherpa-onnx: Apache-2.0
+   The sherpa-onnx speech recognition runtime
+   (https://github.com/k2-fsa/sherpa-onnx) is licensed under the Apache
+   License 2.0.

@@ -47,6 +47,8 @@ The model is hardcoded: `claude-sonnet-5-5` (`src/app/report/claude.ts`).
 
 ## 3. Google Drive (7 min, once)
 
+> No Google Drive? Skip this step and, once the bot is in, run `/snitch output discord`: results are posted in Discord with `report.md`, `action-points.csv` and `transcript.txt` attached.
+
 1. https://console.cloud.google.com → project picker at the top → **New Project** → any name → **Create**. Make sure it's the selected project.
 2. **APIs & Services → Library** → find **Google Drive API** → **Enable**.
 3. **APIs & Services → OAuth consent screen** (or **Google Auth Platform → Branding**):

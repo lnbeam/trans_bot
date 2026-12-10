@@ -334,10 +334,16 @@ program
   .description(
     "Make the notes again for a saved meeting (after a crash or an error)",
   )
-  .action(async (id: string) => {
-    const { result } = await reprocessMeeting(id, console.log);
+  .option("--no-drive", "keep the result local, don't upload to Google Drive")
+  .action(async (id: string, options: { drive: boolean }) => {
+    const { result } = await reprocessMeeting(id, {
+      log: console.log,
+      drive: options.drive,
+    });
     console.log(`Transcript: ${result.files.transcript}`);
     if (result.files.markdown) console.log(`Notes: ${result.files.markdown}`);
+    if (result.files.actionPoints)
+      console.log(`Action points: ${result.files.actionPoints}`);
     if (result.driveFolderUrl)
       console.log(`Google Drive: ${result.driveFolderUrl}`);
     if (result.reportError) console.log(`Notes failed: ${result.reportError}`);

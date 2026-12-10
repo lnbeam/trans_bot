@@ -123,6 +123,24 @@ export const snitchCommand = new SlashCommandBuilder()
   )
   .addSubcommand((sub) =>
     sub
+      .setName("output")
+      .setDescription(
+        "Where meeting results go: Google Drive, Discord, or both",
+      )
+      .addStringOption((option) =>
+        option
+          .setName("mode")
+          .setDescription("drive (default), discord (files attached), or both")
+          .setRequired(true)
+          .addChoices(
+            { name: "drive", value: "drive" },
+            { name: "discord", value: "discord" },
+            { name: "both", value: "both" },
+          ),
+      ),
+  )
+  .addSubcommand((sub) =>
+    sub
       .setName("drive-folder")
       .setDescription("Google Drive folder for meetings")
       .addStringOption((option) =>

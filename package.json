@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Self-hosted Discord bot that transcribes voice meetings with Parakeet, writes notes with Claude and saves them to Google Drive",
-  "license": "MIT",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "commonjs",
   "bin": {
     "trans-bot": "./dist/cli.cjs"

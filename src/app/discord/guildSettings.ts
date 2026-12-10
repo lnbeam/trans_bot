@@ -2,6 +2,24 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { getHome } from "../config";
 
+/**
+ * Where a meeting's result goes: `drive` uploads to Google Drive and posts
+ * the link (files in Discord only when Drive fails), `discord` skips Drive
+ * and attaches the files, `both` does both.
+ */
+export const OUTPUT_MODES = ["drive", "discord", "both"] as const;
+export type OutputMode = (typeof OUTPUT_MODES)[number];
+export const DEFAULT_OUTPUT: OutputMode = "drive";
+
+export const isOutputMode = (value: unknown): value is OutputMode =>
+  typeof value === "string" && OUTPUT_MODES.includes(value as OutputMode);
+
+export const parseOutputMode = (value: string): OutputMode => {
+  const mode = value.trim().toLowerCase();
+  if (isOutputMode(mode)) return mode;
+  throw new Error(`Use one of: ${OUTPUT_MODES.join(", ")}`);
+};
+
 /** Per-server settings, changed with /snitch */
 export interface GuildSettings {
   /** Meeting notices and the final result; unset = where /meeting start was used */
@@ -10,6 +28,8 @@ export interface GuildSettings {
   adminChannelId?: string;
   /** Live transcript phrases; unset = the reports channel */
   liveChannelId?: string;
+  /** Where the meeting result goes; unset = drive */
+  output?: OutputMode;
 }
 
 /** guildId -> settings */
@@ -72,3 +92,10 @@ export const quietReportsChannel = (
   settings.reportsChannelId && settings.reportsChannelId !== commandChannelId
     ? settings.reportsChannelId
     : undefined;
+
+/** The server's output mode; unset or unknown values mean the default */
+export const outputModeFor = (settings: GuildSettings): OutputMode =>
+  isOutputMode(settings.output) ? settings.output : DEFAULT_OUTPUT;
+
+/** Whether results are uploaded to Google Drive in this mode */
+export const usesDrive = (mode: OutputMode): boolean => mode !== "discord";

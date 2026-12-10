@@ -24,12 +24,16 @@ import { getRole, getRoles, removeRole, setRole } from "../meeting/roles";
 import { MeetingSession } from "../meeting/session";
 import { formatDuration, formatSegment } from "../meeting/transcript";
 import { processMeeting, type ProcessResult } from "../pipeline";
+import { formatMegabytes, MAX_FILE_BYTES, resultFiles } from "./attachments";
 import { commandDefinitions } from "./commands";
 import {
   getGuildSettings,
   liveChannelFor,
+  outputModeFor,
   quietReportsChannel,
   reportsChannelFor,
+  usesDrive,
+  type OutputMode,
 } from "./guildSettings";
 import { createSnitch } from "./snitch";
 
@@ -85,11 +89,25 @@ export const runBot = async (
       if (!channel?.isSendable()) return false;
       const chunks = chunkText(content);
       for (const [index, chunk] of chunks.entries()) {
-        await channel.send({
-          content: chunk,
-          files: index === chunks.length - 1 ? files : [],
-          allowedMentions: { parse: [] },
-        });
+        const last = index === chunks.length - 1;
+        try {
+          await channel.send({
+            content: chunk,
+            files: last ? files : [],
+            allowedMentions: { parse: [] },
+          });
+        } catch (error) {
+          if (!last || !files.length) throw error;
+          // Too big for this server's upload limit, most likely: post the text anyway
+          console.error(
+            `Discord didn't accept the files in ${channelId}:`,
+            error,
+          );
+          await channel.send({
+            content: `${chunk}\n⚠️ Discord didn't accept the attached files; they're saved on the server.`,
+            allowedMentions: { parse: [] },
+          });
+        }
       }
       return true;
     } catch (error) {
@@ -278,8 +296,15 @@ export const runBot = async (
     await reply(interaction, text, Boolean(target));
   };
 
-  /** The end-of-meeting message: summary, Drive link, or the files themselves */
-  const postResult = async (session: MeetingSession, result: ProcessResult) => {
+  /**
+   * The end-of-meeting message: Drive link and/or the files themselves,
+   * depending on the server's output mode
+   */
+  const postResult = async (
+    session: MeetingSession,
+    result: ProcessResult,
+    output: OutputMode,
+  ) => {
     const title = result.report?.title ?? session.meta.title ?? "Meeting";
     const parts = [
       `📄 **${title}** — ${formatDuration(session.getRecordedSeconds())}, ${session.getSegments().length} phrases`,
@@ -290,21 +315,23 @@ export const runBot = async (
       parts.push(`⚠️ Document not created: ${result.reportError}`);
     if (result.driveError) parts.push(`⚠️ Google Drive: ${result.driveError}`);
 
-    // Without Drive the files come to Discord, so nothing is lost
-    const files: AttachmentBuilder[] = [];
-    if (!result.driveFolderUrl) {
-      files.push(
-        new AttachmentBuilder(result.files.transcript, {
-          name: "transcript.txt",
-        }),
+    // Without Drive (or with output discord/both) the files come to Discord
+    const { attach, tooBig } = resultFiles(result, output);
+    if (tooBig.length) {
+      const list = tooBig
+        .map((file) => `${file.name} (${formatMegabytes(file.bytes)})`)
+        .join(", ");
+      parts.push(
+        `⚠️ Too big for Discord (${formatMegabytes(MAX_FILE_BYTES)} per file), not attached: ${list}. Saved on the server, meeting id \`${session.meta.id}\`.`,
       );
-      if (result.files.markdown) {
-        files.push(
-          new AttachmentBuilder(result.files.markdown, { name: "report.md" }),
-        );
-      }
     }
-    await send(session, parts.join("\n"), files);
+    await send(
+      session,
+      parts.join("\n"),
+      attach.map(
+        (file) => new AttachmentBuilder(file.path, { name: file.name }),
+      ),
+    );
   };
 
   const finishMeeting = async (session: MeetingSession, guild: Guild) => {
@@ -320,11 +347,13 @@ export const runBot = async (
     liveBuffers.delete(session.meta.id);
 
     try {
-      // Read now: keys and folder may have changed during the meeting
-      const result = await processMeeting(session, loadConfig(), (line) =>
-        console.log(`[${session.meta.id}] ${line}`),
-      );
-      await postResult(session, result);
+      // Read now: keys, folder and output may have changed during the meeting
+      const output = outputModeFor(getGuildSettings(session.meta.guildId));
+      const result = await processMeeting(session, loadConfig(), {
+        log: (line) => console.log(`[${session.meta.id}] ${line}`),
+        drive: usesDrive(output),
+      });
+      await postResult(session, result, output);
     } catch (error) {
       console.error("Processing failed:", error);
       await send(

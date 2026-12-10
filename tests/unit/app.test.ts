@@ -8,13 +8,22 @@ import {
   inviteUrl,
   parseOnOff,
 } from "../../src/app/admin";
+import {
+  MAX_FILE_BYTES,
+  MAX_MESSAGE_BYTES,
+  resultFiles,
+} from "../../src/app/discord/attachments";
 import { commandDefinitions } from "../../src/app/discord/commands";
 import {
   getGuildSettings,
   liveChannelFor,
+  outputModeFor,
+  parseOutputMode,
   quietReportsChannel,
   reportsChannelFor,
   updateGuildSettings,
+  usesDrive,
+  type GuildSettings,
 } from "../../src/app/discord/guildSettings";
 import { parseFolderId } from "../../src/app/google/drive";
 import {
@@ -32,6 +41,7 @@ import {
   renderMarkdown,
 } from "../../src/app/report/render";
 import type { MeetingReport } from "../../src/app/report/schema";
+import type { ProcessResult } from "../../src/app/pipeline";
 
 let home: string;
 
@@ -314,6 +324,101 @@ describe("guild settings", () => {
     );
     expect(quietReportsChannel({ reportsChannelId: "r" }, "cmd")).toBe("r");
   });
+
+  it("defaults the output to drive and parses the modes strictly", () => {
+    expect(outputModeFor({})).toBe("drive");
+    expect(outputModeFor({ output: "discord" })).toBe("discord");
+    // A hand-edited guilds.json with junk falls back to the default
+    expect(outputModeFor({ output: "email" } as unknown as GuildSettings)).toBe(
+      "drive",
+    );
+    expect(parseOutputMode(" Both ")).toBe("both");
+    expect(() => parseOutputMode("email")).toThrow(/drive, discord, both/);
+    expect(usesDrive("drive")).toBe(true);
+    expect(usesDrive("both")).toBe(true);
+    expect(usesDrive("discord")).toBe(false);
+
+    updateGuildSettings("g3", (s) => (s.output = "both"));
+    expect(outputModeFor(getGuildSettings("g3"))).toBe("both");
+    updateGuildSettings("g3", (s) => (s.output = undefined));
+    expect(getGuildSettings("g3")).toEqual({});
+  });
+});
+
+describe("result attachments", () => {
+  const result = (extra: Partial<ProcessResult> = {}): ProcessResult => ({
+    files: {
+      transcript: "/m/transcript.txt",
+      markdown: "/m/report.md",
+      json: "/m/report.json",
+      actionPoints: "/m/action-points.csv",
+    },
+    ...extra,
+  });
+  const small = () => 1000;
+  const names = (files: { name: string }[]) => files.map((f) => f.name);
+
+  it("attaches nothing in drive mode when Drive got the files", () => {
+    const files = resultFiles(
+      result({ driveFolderUrl: "https://drive/x" }),
+      "drive",
+      small,
+    );
+    expect(files).toEqual({ attach: [], tooBig: [] });
+  });
+
+  it("attaches notes, action points and transcript otherwise", () => {
+    const all = ["report.md", "action-points.csv", "transcript.txt"];
+    expect(names(resultFiles(result(), "drive", small).attach)).toEqual(all);
+    expect(names(resultFiles(result(), "discord", small).attach)).toEqual(all);
+    expect(
+      names(
+        resultFiles(
+          result({ driveFolderUrl: "https://drive/x" }),
+          "both",
+          small,
+        ).attach,
+      ),
+    ).toEqual(all);
+  });
+
+  it("skips files that weren't made", () => {
+    const onlyTranscript: ProcessResult = {
+      files: { transcript: "/m/transcript.txt" },
+      reportError: "no key",
+    };
+    expect(names(resultFiles(onlyTranscript, "discord", small).attach)).toEqual(
+      ["transcript.txt"],
+    );
+    // A file missing on disk is left out too
+    expect(
+      names(
+        resultFiles(result(), "discord", (path) =>
+          path.endsWith(".csv") ? undefined : 10,
+        ).attach,
+      ),
+    ).toEqual(["report.md", "transcript.txt"]);
+  });
+
+  it("leaves out files over Discord's limits", () => {
+    const files = resultFiles(result(), "discord", (path) =>
+      path.endsWith("transcript.txt") ? MAX_FILE_BYTES + 1 : 1000,
+    );
+    expect(names(files.attach)).toEqual(["report.md", "action-points.csv"]);
+    expect(files.tooBig).toEqual([
+      {
+        path: "/m/transcript.txt",
+        name: "transcript.txt",
+        bytes: MAX_FILE_BYTES + 1,
+      },
+    ]);
+
+    // Each file fits, all of them together don't
+    const third = Math.floor(MAX_MESSAGE_BYTES / 2.5);
+    const together = resultFiles(result(), "discord", () => third);
+    expect(names(together.attach)).toEqual(["report.md", "action-points.csv"]);
+    expect(names(together.tooBig)).toEqual(["transcript.txt"]);
+  });
 });
 
 describe("admin helpers", () => {
@@ -339,6 +444,7 @@ describe("admin helpers", () => {
       "reports-channel",
       "admin-channel",
       "live-channel",
+      "output",
       "drive-folder",
       "google-client",
       "google-login",

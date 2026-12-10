@@ -5,7 +5,11 @@
 import { loadConfig, updateConfig, type GoogleConfig } from "./config";
 import { Drive, parseFolderId, type DriveFile } from "./google/drive";
 import { MeetingSession, type SessionState } from "./meeting/session";
-import { processMeeting, type ProcessResult } from "./pipeline";
+import {
+  processMeeting,
+  type ProcessOptions,
+  type ProcessResult,
+} from "./pipeline";
 
 /** Bot permissions: View Channel, Send Messages, Attach Files, Connect */
 const INVITE_PERMISSIONS = 1024 + 2048 + 32768 + 1048576;
@@ -164,7 +168,7 @@ export const isMeetingId = (id: string): boolean => /^[\w-]+$/.test(id);
  */
 export const reprocessMeeting = async (
   id: string,
-  log: (line: string) => void = () => undefined,
+  options: ProcessOptions = {},
 ): Promise<{ session: MeetingSession; result: ProcessResult }> => {
   if (!isMeetingId(id)) throw new Error(`No meeting with id ${id}`);
   const session = MeetingSession.load(id);
@@ -176,6 +180,6 @@ export const reprocessMeeting = async (
       session.save();
     }
   }
-  const result = await processMeeting(session, loadConfig(), log);
+  const result = await processMeeting(session, loadConfig(), options);
   return { session, result };
 };
