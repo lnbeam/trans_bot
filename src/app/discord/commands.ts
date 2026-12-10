@@ -2,11 +2,15 @@ import {
   ChannelType,
   InteractionContextType,
   PermissionFlagsBits,
-  type PermissionsBitField,
   SlashCommandBuilder,
   type SlashCommandChannelOption,
 } from "discord.js";
 
+/**
+ * Every command is hidden from members without Manage Server (the owner and
+ * Administrator always have it). Server admins can open commands to more roles
+ * in Server Settings → Integrations → Snitch; the bot itself does not re-check.
+ */
 export const helpCommand = new SlashCommandBuilder()
   .setName("help")
   .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
@@ -250,11 +254,3 @@ export const commandDefinitions = [
   roleCommand.toJSON(),
   snitchCommand.toJSON(),
 ];
-
-export const NO_ACCESS =
-  "Only the server owner and members with the **Manage Server** permission can use Snitch.";
-
-/** Who may use the bot: the server owner and anyone with Manage Server (Administrator includes it) */
-export const canControlBot = (
-  permissions: Readonly<PermissionsBitField> | null,
-): boolean => Boolean(permissions?.has(PermissionFlagsBits.ManageGuild));

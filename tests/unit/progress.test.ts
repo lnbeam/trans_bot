@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { PermissionFlagsBits, PermissionsBitField } from "discord.js";
-import {
-  canControlBot,
-  commandDefinitions,
-} from "../../src/app/discord/commands";
+import { PermissionFlagsBits } from "discord.js";
+import { commandDefinitions } from "../../src/app/discord/commands";
 import {
   formatChecklist,
   formatElapsed,
@@ -231,16 +228,5 @@ describe("status text", () => {
         PermissionFlagsBits.ManageGuild.toString(),
       );
     }
-  });
-
-  it("lets only Manage Server members control the bot", () => {
-    expect(canControlBot(null)).toBe(false);
-    expect(canControlBot(new PermissionsBitField(["SendMessages"]))).toBe(
-      false,
-    );
-    expect(canControlBot(new PermissionsBitField(["ManageGuild"]))).toBe(true);
-    expect(canControlBot(new PermissionsBitField(["Administrator"]))).toBe(
-      true,
-    );
   });
 });

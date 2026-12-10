@@ -21,7 +21,7 @@ Where the result goes is chosen per server with `/snitch output`: `drive` (defau
 
 ## Discord commands
 
-**Only the server owner and members with the Manage Server permission (Administrator includes it) can use Snitch.** Everyone else doesn't see its commands, and the bot refuses them even if they are re-enabled in Server Settings → Integrations. People in the voice channel are still recorded during a meeting.
+**Only the server owner and members with the Manage Server permission (Administrator includes it) can use Snitch.** Everyone else doesn't see its commands. To let more roles use it, open **Server Settings → Integrations → Snitch** and add the roles there (for the whole bot or per command). People in the voice channel are still recorded during a meeting.
 
 | Command                              | What it does                                                                   |
 | ------------------------------------ | ------------------------------------------------------------------------------ |

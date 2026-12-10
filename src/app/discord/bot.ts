@@ -32,7 +32,7 @@ import {
   type LiveMeeting,
 } from "../progress";
 import { formatMegabytes, MAX_FILE_BYTES, resultFiles } from "./attachments";
-import { canControlBot, commandDefinitions, NO_ACCESS } from "./commands";
+import { commandDefinitions } from "./commands";
 import {
   getGuildSettings,
   liveChannelFor,
@@ -616,20 +616,6 @@ export const runBot = async (
   });
 
   client.on(Events.InteractionCreate, (interaction) => {
-    // Only the server owner and members with Manage Server may use the bot.
-    // Commands are hidden from everyone else by default; this also blocks
-    // anyone a server admin re-enabled them for in Integrations.
-    if (
-      (interaction.isAutocomplete() || interaction.isChatInputCommand()) &&
-      !canControlBot(interaction.memberPermissions)
-    ) {
-      if (interaction.isAutocomplete()) {
-        interaction.respond([]).catch(() => undefined);
-      } else {
-        reply(interaction, NO_ACCESS, true).catch(() => undefined);
-      }
-      return;
-    }
     if (interaction.isAutocomplete()) {
       if (interaction.commandName === "snitch") {
         snitch.autocomplete(interaction).catch((error: unknown) => {
