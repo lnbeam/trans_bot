@@ -1,6 +1,6 @@
 # trans-bot
 
-Self-hosted Discord bot: records voice meetings, recognizes speech locally with NVIDIA Parakeet TDT v3 (sherpa-onnx), writes meeting notes with Claude Sonnet, uploads a folder per meeting to Google Drive. Managed through a CLI (`src/app/cli.ts`). User-facing texts (Discord replies, README) are in Ukrainian; code and comments in English.
+Self-hosted Discord bot: records voice meetings, recognizes speech locally with NVIDIA Parakeet TDT v3 (sherpa-onnx), writes meeting notes with Claude Sonnet, uploads a folder per meeting to Google Drive. Managed through a CLI (`src/app/cli.ts`). Everything is in English: user-facing texts (Discord replies, README, SETUP), code and comments. The meeting document is written in the meeting's language.
 
 ## Commands
 

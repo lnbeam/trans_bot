@@ -1,76 +1,76 @@
-# Розгортання з нуля
+# Deploying from scratch
 
-Покроково: від порожнього сервера до бота, який пише мітинги в Google Drive. Займає ~30 хвилин.
+Step by step: from an empty server to a bot that writes meetings to Google Drive. Takes ~30 minutes.
 
-**Що вийде:** бот у Discord (`/meeting start` … `/meeting stop`) → локальне розпізнавання → нотатки від Claude → папка на Google Drive.
-
----
-
-## 0. Що потрібно
-
-| Що | Навіщо | Скільки коштує |
-|---|---|---|
-| Linux-сервер (VPS), 4 vCPU, від 4 ГБ RAM, 5 ГБ диска | бот працює 24/7; модель займає ~1 ГБ RAM | ~€5–7/міс (наприклад, Contabo Cloud VPS) |
-| Discord-акаунт з правами адміна на сервері | додати бота | безкоштовно |
-| Акаунт на console.anthropic.com з поповненим балансом | Claude пише нотатки | ~$0,05–0,30 за годину мітингу |
-| Google-акаунт | куди складати документи | безкоштовно |
-
-Відеокарта не потрібна. Розпізнавання працює локально і безкоштовно.
+**What you get:** a bot in Discord (`/meeting start` … `/meeting stop`) → local speech recognition → notes from Claude → a folder on Google Drive.
 
 ---
 
-## 1. Discord-бот (5 хв)
+## 0. What you need
 
-1. Відкрий https://discord.com/developers/applications → **New Application**. Назва = ім'я бота в Discord. Постав галочку згоди з умовами → **Create**.
-2. **General Information** → за бажанням опис та аватарка → **Save Changes**.
+| What                                                      | Why                                          | Cost                                 |
+| --------------------------------------------------------- | -------------------------------------------- | ------------------------------------ |
+| Linux server (VPS), 4 vCPU, 4 GB RAM or more, 5 GB disk   | the bot runs 24/7; the model takes ~1 GB RAM | ~€5–7/month (e.g. Contabo Cloud VPS) |
+| Discord account with admin rights on the server           | to add the bot                               | free                                 |
+| Account on console.anthropic.com with a topped-up balance | Claude writes the notes                      | ~$0.05–0.30 per hour of meeting      |
+| Google account                                            | where the documents go                       | free                                 |
+
+No GPU needed. Speech recognition runs locally and for free.
+
+---
+
+## 1. Discord bot (5 min)
+
+1. Open https://discord.com/developers/applications → **New Application**. Name = the bot's name in Discord. Tick the terms checkbox → **Create**.
+2. **General Information** → optionally a description and avatar → **Save Changes**.
 3. **Installation**:
-   - **Installation Contexts:** зніми **User Install**, лиши **Guild Install**.
-   - **Install Link:** обери **None**.
+   - **Installation Contexts:** untick **User Install**, keep **Guild Install**.
+   - **Install Link:** choose **None**.
    - **Save Changes**.
 4. **Bot**:
-   - **Public Bot** → вимкни і **Save Changes**. Тепер додати бота на сервер можеш тільки ти. Якщо Discord видасть помилку, спершу зроби крок 3.
-   - **Privileged Gateway Intents:** нічого не вмикай, вони не потрібні.
-   - **Reset Token** → **Copy**. Токен показують **один раз**, збережи його до кроку 5.
+   - **Public Bot** → turn it off and **Save Changes**. Now only you can add the bot to a server. If Discord shows an error, do step 3 first.
+   - **Privileged Gateway Intents:** don't enable anything, they aren't needed.
+   - **Reset Token** → **Copy**. The token is shown **once**; keep it until step 5.
 
-> Токен = повний доступ до бота. Не кидай його в чати й не комить у git. Якщо засвітився, натисни **Reset Token** ще раз.
-
----
-
-## 2. Claude API key (2 хв)
-
-1. https://console.anthropic.com → **Settings → Billing**: поповни баланс (вистачить $5).
-2. **Settings → API Keys** → **Create Key** → скопіюй ключ (`sk-ant-…`).
-
-Модель зашита в коді: `claude-sonnet-5-5` (`src/app/report/claude.ts`).
+> Token = full access to the bot. Don't paste it in chats or commit it to git. If it leaks, click **Reset Token** again.
 
 ---
 
-## 3. Google Drive (7 хв, один раз)
+## 2. Claude API key (2 min)
 
-1. https://console.cloud.google.com → угорі вибір проєкту → **New Project** → назва будь-яка → **Create**. Переконайся, що вибраний саме він.
-2. **APIs & Services → Library** → знайди **Google Drive API** → **Enable**.
-3. **APIs & Services → OAuth consent screen** (або **Google Auth Platform → Branding**):
+1. https://console.anthropic.com → **Settings → Billing**: top up the balance ($5 is enough).
+2. **Settings → API Keys** → **Create Key** → copy the key (`sk-ant-…`).
+
+The model is hardcoded: `claude-sonnet-5-5` (`src/app/report/claude.ts`).
+
+---
+
+## 3. Google Drive (7 min, once)
+
+1. https://console.cloud.google.com → project picker at the top → **New Project** → any name → **Create**. Make sure it's the selected project.
+2. **APIs & Services → Library** → find **Google Drive API** → **Enable**.
+3. **APIs & Services → OAuth consent screen** (or **Google Auth Platform → Branding**):
    - **User type:** External.
-   - **App name:** будь-яка. **Support email** і **Developer contact:** твоя пошта.
+   - **App name:** anything. **Support email** and **Developer contact:** your email.
    - **Save**.
-4. **Audience** (або **Test users**) → **Add users** → твоя пошта.
-5. ⚠️ Там же натисни **Publish app** → **Confirm**, щоб статус став **In production**.
-   - Без цього Google відкликає доступ кожні 7 днів, і документи перестануть завантажуватись.
-   - Верифікація не потрібна: під час входу Google покаже «неперевірений застосунок». Натисни **Advanced → Go to … (unsafe)**. Застосунок твій, доступ лише до твого диска.
+4. **Audience** (or **Test users**) → **Add users** → your email.
+5. ⚠️ On the same page click **Publish app** → **Confirm**, so the status becomes **In production**.
+   - Without this Google revokes access every 7 days and documents stop uploading.
+   - Verification isn't needed: at sign-in Google shows "unverified app". Click **Advanced → Go to … (unsafe)**. The app is yours and only has access to your drive.
 6. **Credentials → Create credentials → OAuth client ID**:
-   - **Application type:** Desktop app. Назва будь-яка → **Create**.
-   - Скопіюй **Client ID** і **Client secret**.
-7. На https://drive.google.com створи папку для мітингів, наприклад «Meetings». Скопіюй посилання на неї з адресного рядка.
+   - **Application type:** Desktop app. Any name → **Create**.
+   - Copy the **Client ID** and **Client secret**.
+7. On https://drive.google.com create a folder for meetings, e.g. "Meetings". Copy its link from the address bar.
 
 ---
 
-## 4. Встановлення на сервер
+## 4. Installing on the server
 
-Обери **один** варіант.
+Pick **one** option.
 
-### Варіант A: Docker (простіше)
+### Option A: Docker (simpler)
 
-Встанови Docker, якщо його ще немає: `curl -fsSL https://get.docker.com | sh`. Далі:
+Install Docker if you don't have it yet: `curl -fsSL https://get.docker.com | sh`. Then:
 
 ```bash
 git clone https://github.com/lnbeam/trans_bot.git /opt/trans_bot
@@ -78,11 +78,11 @@ cd /opt/trans_bot
 docker compose build
 ```
 
-Часовий пояс документів задає `TZ` у `docker-compose.yml` (за замовчуванням `Europe/Kyiv`). Далі команди виглядають як `docker compose run --rm trans-bot <команда>`.
+The documents' time zone is set by `TZ` in `docker-compose.yml` (default `Europe/Kyiv`). From here on, commands look like `docker compose run --rm trans-bot <command>`.
 
-### Варіант B: без Docker, systemd (менше пам'яті, зручно поруч з іншими проєктами)
+### Option B: without Docker, systemd (less memory, handy next to other projects)
 
-Потрібен **Node.js 22+**: `curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs`.
+You need **Node.js 22+**: `curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs`.
 
 ```bash
 apt-get install -y git bzip2
@@ -93,114 +93,114 @@ cd /opt/trans_bot/app
 runuser -u transbot -- npm ci --ignore-scripts
 runuser -u transbot -- npm run build
 
-# Команда trans-bot (запускається від імені transbot, дані в /opt/trans_bot/data)
+# The trans-bot command (runs as transbot, data in /opt/trans_bot/data)
 cat > /usr/local/bin/trans-bot <<'EOF'
 #!/bin/sh
 cd /opt/trans_bot/app && exec runuser -u transbot -- env TRANS_BOT_HOME=/opt/trans_bot/data TZ=Europe/Kyiv /usr/bin/node /opt/trans_bot/app/dist/cli.cjs "$@"
 EOF
 chmod +x /usr/local/bin/trans-bot
 
-# Автозапуск
+# Autostart
 cp deploy/trans-bot.service /etc/systemd/system/
 systemctl daemon-reload
 ```
 
-Далі команди виглядають як `trans-bot <команда>`.
+From here on, commands look like `trans-bot <command>`.
 
 ---
 
-## 5. Налаштування (майстер)
+## 5. Configuration (wizard)
 
 ```bash
-trans-bot setup                              # варіант B
-docker compose run --rm trans-bot setup      # варіант A
+trans-bot setup                              # option B
+docker compose run --rm trans-bot setup      # option A
 ```
 
-Майстер питає по черзі (секрети при введенні не видно, це нормально):
+The wizard asks in turn (secrets aren't shown as you type, that's normal):
 
-1. **Discord token** з кроку 1.
-2. **Claude key** з кроку 2.
+1. **Discord token** from step 1.
+2. **Claude key** from step 2.
 3. **Google Drive** → `y`:
-   - введи **Client ID** і **Client secret** з кроку 3;
-   - відкрий посилання, яке він покаже, увійди в Google і дозволь доступ;
-   - на сервері остання сторінка покаже помилку `127.0.0.1 refused to connect`. Це нормально: **скопіюй адресу з рядка браузера** (вона починається з `http://127.0.0.1:53682/?code=…`) і встав у термінал;
-   - встав **посилання на папку** з кроку 3.7.
-4. **Модель** качається сама (~465 МБ, 1–3 хв).
+   - enter the **Client ID** and **Client secret** from step 3;
+   - open the link it shows, sign in to Google and grant access;
+   - on a server the last page shows the error `127.0.0.1 refused to connect`. That's fine: **copy the address from the browser's address bar** (it starts with `http://127.0.0.1:53682/?code=…`) and paste it into the terminal;
+   - paste the **folder link** from step 3.7.
+4. The **model** downloads by itself (~465 MB, 1–3 min).
 
-Наприкінці майстер покаже **посилання-запрошення**. Збережи його.
+At the end the wizard shows an **invite link**. Save it.
 
-Пізніше будь-який пункт можна змінити окремо: `discord token`, `claude key`, `google login`, `google folder <посилання>` (див. таблицю CLI в [README](README.md#cli)).
+Later any item can be changed on its own: `discord token`, `claude key`, `google login`, `google folder <link>` (see the CLI table in the [README](README.md#cli)).
 
 ---
 
-## 6. Запуск
+## 6. Starting
 
 ```bash
-systemctl enable --now trans-bot             # варіант B
-journalctl -u trans-bot -f                   # логи
+systemctl enable --now trans-bot             # option B
+journalctl -u trans-bot -f                   # logs
 
-docker compose up -d                         # варіант A
-docker compose logs -f                       # логи
+docker compose up -d                         # option A
+docker compose logs -f                       # logs
 ```
 
-У логах має з'явитись `Logged in as <Ім'я бота>`.
+The logs should show `Logged in as <Bot name>`.
 
-## 7. Додати бота на свій Discord-сервер
+## 7. Adding the bot to your Discord server
 
-1. Відкрий посилання-запрошення з кроку 5. Якщо загубив: `trans-bot discord invite`.
-2. Обери сервер → **Authorize** → пройди капчу.
-3. Перевір, що бот має доступ до потрібних голосових і текстових каналів: права **View Channel, Send Messages, Attach Files, Connect** (посилання видає їх саме).
+1. Open the invite link from step 5. If you lost it: `trans-bot discord invite`.
+2. Choose the server → **Authorize** → complete the captcha.
+3. Check that the bot has access to the voice and text channels you need: permissions **View Channel, Send Messages, Attach Files, Connect** (the link grants exactly these).
 
-## 8. Перевірка
+## 8. Testing
 
 ```bash
 trans-bot status
 ```
 
-Жодного `— not set` чи ✘. Рядок `Drive check` має показати ✔ і назву твоєї папки.
+No `— not set` or ✘. The `Drive check` line should show ✔ and your folder's name.
 
-Пробний мітинг:
+Test meeting:
 
-1. Зайди в голосовий канал.
-2. У текстовому каналі напиши `/meeting start title:Тест`. Бот зайде до тебе.
-3. Поговори 30 секунд.
-4. `/meeting stop`. Через 10–60 с бот кине посилання на папку в Drive.
+1. Join a voice channel.
+2. In a text channel type `/meeting start title:Test`. The bot joins you.
+3. Talk for 30 seconds.
+4. `/meeting stop`. After 10–60 s the bot posts a link to the Drive folder.
 
-Слеш-команди можуть з'явитися в Discord із затримкою до хвилини. Якщо їх немає, перезапусти Discord (Ctrl+R).
+Slash commands can take up to a minute to appear in Discord. If they're missing, restart Discord (Ctrl+R).
 
 ---
 
-## Оновлення до нової версії
+## Updating to a new version
 
 ```bash
-# варіант B
+# option B
 cd /opt/trans_bot/app && runuser -u transbot -- git pull && runuser -u transbot -- npm ci --ignore-scripts && runuser -u transbot -- npm run build && systemctl restart trans-bot
 
-# варіант A
+# option A
 cd /opt/trans_bot && git pull && docker compose build && docker compose up -d
 ```
 
-Налаштування, модель і мітинги лежать у `/opt/trans_bot/data` (варіант A: `./data`), оновлення їх не чіпає.
+Settings, the model and meetings live in `/opt/trans_bot/data` (option A: `./data`); updates don't touch them.
 
-## Бекап
+## Backup
 
-Копіюй `data/config.json` (усі ключі, бережи як пароль) і `data/sessions/` (усі мітинги). Модель можна не копіювати, вона качається заново.
+Copy `data/config.json` (all keys, guard it like a password) and `data/sessions/` (all meetings). No need to copy the model, it downloads again.
 
-## Якщо щось не так
+## Troubleshooting
 
-| Симптом | Що робити |
-|---|---|
-| Бот офлайн | `systemctl status trans-bot` / `journalctl -u trans-bot -n 50`. Частіше за все неправильний токен: `trans-bot discord token`, потім `systemctl restart trans-bot` |
-| Немає слеш-команд | бот доданий без `applications.commands`: додай його ще раз через `trans-bot discord invite` |
-| Бот не заходить у канал | у каналу немає права **Connect** для бота або ролі бота |
-| Транскрипт порожній | бот «оглух» (server deafen) або нікого не чути; `trans-bot transcribe <файл.wav>` перевіряє саму модель |
-| Документ не з'явився на Drive | бот кине файли прямо в Discord. Потім `trans-bot status` (рядок Drive). Якщо минуло 7 днів, ти не зробив **Publish app** (крок 3.5): опублікуй і зроби `trans-bot google login` |
-| Помилка Claude про баланс або ключ | поповни баланс на console.anthropic.com, потім `trans-bot report <id>` переробить документ |
-| Бот упав посеред мітингу | нічого не втрачено: фрази пишуться на диск одразу. `trans-bot meetings` → `trans-bot report <id>` |
-| Сервер гальмує під час мітингу | мало RAM: `free -m`, треба ~1,5 ГБ вільних. Менше ядер на розпізнавання: `trans-bot config set asr-threads 1` |
+| Symptom                           | What to do                                                                                                                                                                                      |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bot is offline                    | `systemctl status trans-bot` / `journalctl -u trans-bot -n 50`. Most often a wrong token: `trans-bot discord token`, then `systemctl restart trans-bot`                                         |
+| No slash commands                 | the bot was added without `applications.commands`: add it again via `trans-bot discord invite`                                                                                                  |
+| Bot doesn't join the channel      | the channel lacks the **Connect** permission for the bot or the bot's role                                                                                                                      |
+| Transcript is empty               | the bot is "deafened" (server deafen) or nobody can be heard; `trans-bot transcribe <file.wav>` checks the model itself                                                                         |
+| Document didn't appear on Drive   | the bot posts the files straight to Discord. Then `trans-bot status` (Drive line). If 7 days have passed, you didn't do **Publish app** (step 3.5): publish it and run `trans-bot google login` |
+| Claude error about balance or key | top up the balance on console.anthropic.com, then `trans-bot report <id>` rebuilds the document                                                                                                 |
+| Bot crashed mid-meeting           | nothing is lost: phrases are written to disk immediately. `trans-bot meetings` → `trans-bot report <id>`                                                                                        |
+| Server is slow during a meeting   | low RAM: `free -m`, ~1.5 GB free is needed. Fewer cores for speech recognition: `trans-bot config set asr-threads 1`                                                                            |
 
-## Що куди йде (приватність)
+## What goes where (privacy)
 
-- **Звук** не покидає сервер: розпізнавання локальне.
-- **Текст транскрипту** йде в Claude API (Anthropic), щоб зробити нотатки.
-- **Документи** йдуть тільки на твій Google Drive. Бот має доступ до диска того акаунта, яким ти увійшов на кроці 5.
+- **Audio** never leaves the server: speech recognition is local.
+- **Transcript text** goes to the Claude API (Anthropic) to produce the notes.
+- **Documents** go only to your Google Drive. The bot has access to the drive of the account you signed in with in step 5.
